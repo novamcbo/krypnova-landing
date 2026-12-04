@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseAnalyzeSymbol } from "@/lib/analyze-symbol";
 import {
   buildSnapshotSummary,
   buildSummary,
@@ -17,23 +18,22 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const SYMBOL_PATTERN = /^[A-Za-z0-9/\-_.:]{2,15}$/;
-
 export async function POST(request: NextRequest) {
-  let symbol = "";
+  let input: unknown = null;
   try {
     const body: unknown = await request.json();
-    symbol =
+    input =
       typeof body === "object" && body !== null && "symbol" in body
-        ? String((body as { symbol: unknown }).symbol ?? "").trim()
-        : "";
+        ? (body as { symbol: unknown }).symbol
+        : null;
   } catch {
     // fall through to validation below
   }
 
-  if (!SYMBOL_PATTERN.test(symbol)) {
+  const symbol = parseAnalyzeSymbol(input);
+  if (!symbol) {
     return NextResponse.json(
-      { message: "Please enter a valid symbol, e.g. BTC or ETH/USD." },
+      { message: 'Enter one symbol, such as LTC or ETH/USD, or a command like "analyze LTC".' },
       { status: 400 },
     );
   }

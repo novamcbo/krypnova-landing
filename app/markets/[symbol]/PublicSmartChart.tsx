@@ -5,8 +5,10 @@ import styles from "./public-smart-chart.module.css";
 export type PublicSmartChartLabels = {
   subtitle: string;
   monitoring: string;
+  unavailable: string;
   emptyTitle: string;
   emptyText: string;
+  emptyWithSignalText: string;
   resistance: string;
   support: string;
   current: string;
@@ -41,8 +43,10 @@ const MIN_RENDERABLE_CANDLES = 4;
 const DEFAULT_LABELS: PublicSmartChartLabels = {
   subtitle: "Krypnova Smart Candles · Exion Intelligence",
   monitoring: "MONITORING",
-  emptyTitle: "Market chart is synchronizing.",
-  emptyText: "Exion intelligence remains available while Krypnova reconnects the market candle feed.",
+  unavailable: "UNAVAILABLE",
+  emptyTitle: "Market chart is temporarily unavailable.",
+  emptyText: "No candle data is available right now. This page checks again every minute.",
+  emptyWithSignalText: "The latest published Exion assessment is shown below. Candle data is temporarily unavailable.",
   resistance: "Resistance",
   support: "Support",
   current: "Current",
@@ -69,9 +73,10 @@ function money(value: number, locale: string): string {
   return `$${value.toLocaleString(locale, { maximumFractionDigits: digits })}`;
 }
 
-function signalLabel(signal: PublicMarketSignal | null, monitoring: string): string {
-  if (!signal || (!signal.confidence && !signal.alpha)) return `EXION · ${monitoring}`;
-  return `EXION · ${signal.signal}`;
+function signalState(signal: PublicMarketSignal | null, text: PublicSmartChartLabels): string {
+  if (!signal) return text.unavailable;
+  if (!signal.confidence && !signal.alpha) return text.monitoring;
+  return signal.signal;
 }
 
 function linePath(points: Point[]): string {
@@ -100,6 +105,8 @@ export default function PublicSmartChart({
   numberLocale = "en-US",
 }: Props) {
   const text = { ...DEFAULT_LABELS, ...(labels ?? {}) };
+  const state = signalState(signal, text);
+  const label = `EXION · ${state}`;
 
   if (candles.length < MIN_RENDERABLE_CANDLES) {
     return (
@@ -109,11 +116,11 @@ export default function PublicSmartChart({
             <strong>{exchange.toUpperCase()} · {symbol}</strong>
             <span>{text.subtitle}</span>
           </div>
-          <b>{signalLabel(signal, text.monitoring)}</b>
+          <b>{label}</b>
         </div>
         <div className={styles.empty}>
           <strong>{text.emptyTitle}</strong>
-          <span>{text.emptyText}</span>
+          <span>{signal ? text.emptyWithSignalText : text.emptyText}</span>
         </div>
       </section>
     );
@@ -144,7 +151,6 @@ export default function PublicSmartChart({
   const support = Math.min(...structure.map((c) => c.low));
   const resistance = Math.max(...structure.map((c) => c.high));
   const assessed = Boolean(signal && (signal.confidence || signal.alpha));
-  const label = signalLabel(signal, text.monitoring);
   const signalClass = assessed && signal?.signal === "LONG"
     ? styles.long
     : assessed && signal?.signal === "SHORT"
@@ -208,7 +214,7 @@ export default function PublicSmartChart({
       </div>
 
       <div className={styles.readout}>
-        <div><span>{text.exionState}</span><strong>{assessed ? signal!.signal : text.monitoring}</strong></div>
+        <div><span>{text.exionState}</span><strong>{state}</strong></div>
         <div><span>{text.currentPrice}</span><strong>{money(last.close, numberLocale)}</strong></div>
         <div><span>{text.support}</span><strong>{money(support, numberLocale)}</strong></div>
         <div><span>{text.resistance}</span><strong>{money(resistance, numberLocale)}</strong></div>
