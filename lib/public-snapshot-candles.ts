@@ -99,6 +99,23 @@ function snapshotSymbols(base: string): string[] {
   ]);
 }
 
+function rawSnapshotSymbols(base: string): string[] {
+  const symbols = new Set<string>();
+  for (const alias of baseAssetAliases(base)) {
+    const variants = [
+      alias,
+      ...["", "/", "-", "_", ":"].map((separator) => `${alias}${separator}USD`),
+      `${alias}ZUSD`,
+      `X${alias}ZUSD`,
+    ];
+    for (const symbol of variants) {
+      symbols.add(symbol);
+      symbols.add(symbol.toLowerCase());
+    }
+  }
+  return Array.from(symbols);
+}
+
 function canonicalSnapshotSymbol(row: CandleRow, base: string): string | null {
   const raw = String(row.symbol ?? "").trim().toUpperCase();
   const compact = raw.replace(/[/\-_:]/g, "");
@@ -137,7 +154,7 @@ async function queryHistory(
           COALESCE(volume::double precision, 0) AS volume,
           date_trunc('hour', ts) AS bucket
         FROM top_movers_snapshots
-        WHERE replace(replace(replace(replace(upper(symbol::text), '-', ''), '/', ''), '_', ''), ':', '') = ANY($1::text[])
+        WHERE symbol = ANY($1::varchar[])
           AND ts >= now() - interval '45 days'
           AND last_price IS NOT NULL
           AND ($2 = '' OR lower(exchange::text) = lower($2))
@@ -168,7 +185,7 @@ async function queryHistory(
       ORDER BY bucket DESC
       LIMIT 240
     `,
-    [snapshotSymbols(base), preferredExchange],
+    [rawSnapshotSymbols(base), preferredExchange],
   );
 
   const byInstrument = new Map<string, {
