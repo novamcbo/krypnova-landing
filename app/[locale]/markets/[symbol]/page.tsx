@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { hasMarketIdentity, isMarketSlug, parseMarketIdentity, type MarketSearch } from "@/lib/market-route";
 import SymbolAnalysisContent, { assetFromSlug, seoTitle, trackedAssets } from "../../../markets/[symbol]/SymbolAnalysisContent";
 import { alternateLanguages, isLocalizedLocale, pathForLocale, type LocalizedLocale } from "@/lib/i18n";
 
@@ -7,7 +8,7 @@ export const revalidate = 60;
 
 const siteUrl = "https://www.krypnova.com";
 
-type PageProps = { params: { locale: string; symbol: string } };
+type PageProps = { params: { locale: string; symbol: string }; searchParams?: MarketSearch };
 
 function resolveLocale(value: string): LocalizedLocale {
   if (!isLocalizedLocale(value)) notFound();
@@ -46,8 +47,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default function LocalizedSymbolPage({ params }: PageProps) {
+export default function LocalizedSymbolPage({ params, searchParams }: PageProps) {
   const locale = resolveLocale(params.locale);
-  if (!trackedAssets[params.symbol.toLowerCase()]) notFound();
-  return <SymbolAnalysisContent symbolSlug={params.symbol} locale={locale} />;
+  if (!isMarketSlug(params.symbol)) notFound();
+  const identity = parseMarketIdentity(params.symbol, searchParams);
+  if (hasMarketIdentity(searchParams) && !identity) notFound();
+  return <SymbolAnalysisContent symbolSlug={params.symbol} identity={identity} locale={locale} />;
 }

@@ -1,4 +1,5 @@
 import { baseAsset } from "@/lib/live-signals";
+import { isUsdPair, marketSlug, matchesMarketIdentity, type MarketIdentity } from "@/lib/market-route";
 import { findSnapshotCandleFeed } from "@/lib/public-snapshot-candles";
 import type { MarketSnapshot } from "@/lib/signal-types";
 
@@ -281,7 +282,27 @@ async function firstFeed(loaders: Array<() => Promise<PublicCandleFeed | null>>)
 export async function findPublicCandleFeed(
   query: string,
   preferredExchange?: string | null,
+  identity?: MarketIdentity | null,
 ): Promise<PublicCandleFeed | null> {
+  if (identity) {
+    const base = marketSlug(identity.instrument, identity.exchange).toUpperCase();
+    const loaders: Array<() => Promise<PublicCandleFeed | null>> = [];
+    // Only fetch a provider/pair that matches the clicked instrument. No cross-venue or cross-quote chart substitution.
+    if (isUsdPair(identity) && /^[A-Z0-9]{1,20}$/.test(base)) {
+      if (identity.exchange === "kraken") loaders.push(() => krakenCryptoFeed(base));
+      if (identity.exchange === "coinbase") loaders.push(() => coinbaseCryptoFeed(base));
+    } else if (identity.exchange === "alpaca" && /^[A-Z0-9]+(?:\.[A-Z0-9]+)*$/.test(identity.instrument) && identity.instrument === base) {
+      loaders.push(() => alpacaStockFeed(base));
+    }
+    loaders.push(() => snapshotHistoryFeed(base, identity.exchange));
+    for (const loader of loaders) {
+      try {
+        const feed = await loader();
+        if (feed && matchesMarketIdentity(feed.symbol, feed.exchange, identity)) return feed;
+      } catch { /* Missing provider history is not a page error. */ }
+    }
+    return null;
+  }
   const symbol = baseAsset(query);
   const preferred = String(preferredExchange ?? "").trim().toLowerCase();
 

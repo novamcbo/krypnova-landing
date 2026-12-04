@@ -1,4 +1,5 @@
 import { Pool, type QueryResultRow } from "pg";
+import { instrumentVariants, matchesMarketIdentity, type MarketIdentity } from "@/lib/market-route";
 import type {
   MarketSnapshot,
   PublicMarketSignal,
@@ -332,13 +333,14 @@ export function baseAssetAliases(base: string): string[] {
 
 export async function findSymbolSignal(
   query: string,
+  identity?: MarketIdentity | null,
 ): Promise<PublicMarketSignal | null> {
   if (!signalsPool) {
     throw new Error("The market intelligence database is not configured.");
   }
 
   const base = baseAsset(query);
-  if (!/^[A-Z0-9]{2,12}$/.test(base)) return null;
+  if (!identity && !/^[A-Z0-9]{1,40}$/.test(base)) return null;
 
   const patterns = baseAssetAliases(base).map((alias) => `%${alias}%`);
 
@@ -348,15 +350,15 @@ export async function findSymbolSignal(
       SELECT exchange, symbol, action, payload, ts
       FROM krypnova_decision_events
       WHERE ($1 = '' OR user_id = $1)
-        AND replace(replace(upper(symbol), '-', ''), '/', '') LIKE ANY($2::text[])
+        AND ${identity ? "symbol = ANY($2::varchar[]) AND (lower(exchange::text) = $3 OR ($3 = 'coinbase' AND lower(exchange::text) = 'coinbase_advanced'))" : "replace(replace(upper(symbol), '-', ''), '/', '') LIKE ANY($2::text[])"}
       ORDER BY ts DESC
       LIMIT 40
     `,
-    [userId, patterns],
+    identity ? [userId, instrumentVariants(identity), identity.exchange] : [userId, patterns],
   );
 
   const matches = result.rows
-    .filter((row) => baseAsset(String(row.symbol ?? "")) === base)
+    .filter((row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) && modeMatches(asRecord(row.payload), "Paper") : baseAsset(String(row.symbol ?? "")) === base)
     .map((row) => normalizeRow(row));
   if (matches.length === 0) return null;
 
@@ -382,13 +384,14 @@ export async function findSymbolSignal(
 // like TSLA resolve to live market data instead of a dead end.
 export async function findMarketSnapshot(
   query: string,
+  identity?: MarketIdentity | null,
 ): Promise<MarketSnapshot | null> {
   if (!signalsPool) {
     throw new Error("The market intelligence database is not configured.");
   }
 
   const base = baseAsset(query);
-  if (!/^[A-Z0-9]{1,12}$/.test(base)) return null;
+  if (!identity && !/^[A-Z0-9]{1,40}$/.test(base)) return null;
 
   type SnapshotRow = QueryResultRow & {
     exchange: unknown;
@@ -404,15 +407,15 @@ export async function findMarketSnapshot(
     `
       SELECT exchange, symbol, asset_class, last_price, pct_change, volume, ts
       FROM top_movers_snapshots
-      WHERE replace(replace(upper(symbol), '-', ''), '/', '') LIKE $1
+      WHERE ${identity ? "symbol = ANY($1::varchar[]) AND (lower(exchange::text) = $2 OR ($2 = 'coinbase' AND lower(exchange::text) = 'coinbase_advanced'))" : "replace(replace(upper(symbol), '-', ''), '/', '') LIKE $1"}
       ORDER BY ts DESC
       LIMIT 20
     `,
-    [`${base}%`],
+    identity ? [instrumentVariants(identity), identity.exchange] : [`${base}%`],
   );
 
   const match = result.rows.find(
-    (row) => baseAsset(String(row.symbol ?? "")) === base,
+    (row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) : baseAsset(String(row.symbol ?? "")) === base,
   );
   if (!match) return null;
 

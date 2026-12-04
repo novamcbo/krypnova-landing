@@ -6,6 +6,7 @@ import { ArrowRight, BrainCircuit, RefreshCw, ShieldCheck } from "lucide-react";
 import DailyAnalysisGrid from "@/app/components/DailyAnalysisGrid";
 import type { PublicMarketSignal, PublicSignalsResponse } from "@/lib/signal-types";
 import { pathForLocale, type Locale } from "@/lib/i18n";
+import { marketAnalysisPath } from "@/lib/market-route";
 import styles from "@/app/markets/markets.module.css";
 
 const REFRESH_INTERVAL_MS = 60_000;
@@ -99,7 +100,7 @@ function SignalCard({ signal, locale }: { signal: PublicMarketSignal; locale: Lo
   const t = copy[locale];
   const directionClass = signal.signal === "LONG" ? styles.long : signal.signal === "SHORT" ? styles.short : signal.signal === "REJECT" ? styles.reject : styles.watch;
   const assessed = Boolean(signal.confidence || signal.alpha || signal.expectedRoi || signal.riskScore !== null);
-  const analysisHref = pathForLocale(`/markets/${symbolPageSlug(signal.symbol)}`, locale);
+  const analysisHref = pathForLocale(marketAnalysisPath(signal.symbol, signal.exchange), locale);
 
   return (
     <article className={styles.signalCard}>
@@ -133,4 +134,3 @@ function formatDateTime(value: string, locale: Locale) { const date = new Date(v
 function formatPrice(value: number, locale: Locale) { const digits = value >= 1000 ? 2 : value >= 1 ? 4 : 6; return `$${value.toLocaleString(intlLocale(locale), { minimumFractionDigits: 2, maximumFractionDigits: digits })}`; }
 function formatRelative(value: string, locale: Locale) { const date = new Date(value); if (Number.isNaN(date.getTime())) return "—"; const seconds = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000)); const rtf = new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: "auto" }); if (seconds < 60) return rtf.format(-seconds, "second"); const minutes = Math.round(seconds / 60); if (minutes < 60) return rtf.format(-minutes, "minute"); const hours = Math.round(minutes / 60); if (hours < 24) return rtf.format(-hours, "hour"); return rtf.format(-Math.round(hours / 24), "day"); }
 function formatSymbol(value: string) { if (value.includes("/")) return value; if (value.includes("-")) return value.replace("-", "/"); const kraken = value.match(/^X([A-Z0-9]{2,})Z(USD|EUR|GBP|JPY|CAD)$/); if (kraken) return `${kraken[1] === "XBT" ? "BTC" : kraken[1]}/${kraken[2]}`; const quote = ["USDT", "USDC", "USD", "EUR"].find((q) => value.endsWith(q) && value.length > q.length); return quote ? `${value.slice(0, -quote.length)}/${quote}` : value; }
-function symbolPageSlug(value: string) { let normalized = value.toUpperCase().replace(/[/\-_:]/g, "").trim(); const kraken = normalized.match(/^X([A-Z0-9]{2,})Z(USD|EUR|GBP|JPY|CAD)$/); if (kraken) normalized = kraken[1] + kraken[2]; for (const quote of ["USDT", "USDC", "ZUSD", "USD", "EUR", "GBP", "PERP"]) { if (normalized.endsWith(quote) && normalized.length > quote.length) { normalized = normalized.slice(0, -quote.length); break; } } if (normalized === "XBT") normalized = "BTC"; if (normalized === "XDG") normalized = "DOGE"; return normalized.toLowerCase(); }

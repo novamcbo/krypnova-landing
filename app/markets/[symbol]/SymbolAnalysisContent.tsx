@@ -6,6 +6,7 @@ import { findMarketSnapshot, findSymbolSignal } from "@/lib/live-signals";
 import { findPublicCandleFeed, snapshotFromCandleFeed } from "@/lib/public-candles";
 import { findPublicCryptoSnapshot } from "@/lib/public-market-fallback";
 import { pathForLocale, type Locale } from "@/lib/i18n";
+import { exchangeKey, isUsdPair, marketSlug, type MarketIdentity } from "@/lib/market-route";
 import PublicSmartChart, { type PublicSmartChartLabels } from "./PublicSmartChart";
 import AutoRefresh from "./AutoRefresh";
 import styles from "./symbol.module.css";
@@ -24,7 +25,7 @@ export const trackedAssets: Record<string, { symbol: string; name: string; categ
 
 export function assetFromSlug(raw: string) {
   const slug = raw.toLowerCase();
-  return trackedAssets[slug] ?? { symbol: raw.toUpperCase(), name: raw.toUpperCase(), category: "Crypto" as const };
+  return trackedAssets[slug] ?? { symbol: raw.toUpperCase(), name: raw.toUpperCase(), category: "Market" as const };
 }
 
 export function seoTitle(locale: Locale, name: string, symbol: string): string {
@@ -87,33 +88,36 @@ const copy: Record<Locale, {
   },
 };
 
-async function loadSignal(symbol: string) {
-  try { return await findSymbolSignal(symbol); } catch { return null; }
+async function loadSignal(symbol: string, identity?: MarketIdentity | null) {
+  try { return await findSymbolSignal(symbol, identity); } catch { return null; }
 }
 
-async function loadFallbackSnapshot(symbol: string) {
+async function loadFallbackSnapshot(symbol: string, identity?: MarketIdentity | null) {
   try {
-    const internal = await findMarketSnapshot(symbol);
+    const internal = await findMarketSnapshot(symbol, identity);
     if (internal) return internal;
   } catch {}
+  if (identity) return null;
   try { return await findPublicCryptoSnapshot(symbol); } catch { return null; }
 }
 
-export default async function SymbolAnalysisContent({ symbolSlug, locale }: { symbolSlug: string; locale: Locale }) {
+export default async function SymbolAnalysisContent({ symbolSlug, locale, identity }: { symbolSlug: string; locale: Locale; identity?: MarketIdentity | null }) {
   const slug = symbolSlug.toLowerCase();
   const asset = assetFromSlug(slug);
   const t = copy[locale];
-  const signal = await loadSignal(asset.symbol);
-  const feed = await findPublicCandleFeed(asset.symbol, signal?.exchange ?? null);
-  const feedSnapshot = feed ? snapshotFromCandleFeed(feed, asset.category) : null;
-  const snapshot = feedSnapshot ?? (await loadFallbackSnapshot(asset.symbol));
+  const signal = await loadSignal(asset.symbol, identity);
+  const selectedIdentity = identity ?? (signal ? { exchange: exchangeKey(signal.exchange), instrument: signal.symbol } : null);
+  const category = selectedIdentity && selectedIdentity.exchange === "alpaca" && !isUsdPair(selectedIdentity) && marketSlug(selectedIdentity.instrument, selectedIdentity.exchange).toUpperCase() === selectedIdentity.instrument.toUpperCase() ? "Stock" : selectedIdentity && isUsdPair(selectedIdentity) ? "Crypto" : asset.category;
+  const feed = await findPublicCandleFeed(asset.symbol, signal?.exchange ?? null, selectedIdentity).catch(() => null);
+  const feedSnapshot = feed && category !== "Market" ? snapshotFromCandleFeed(feed, category) : null;
+  const snapshot = feedSnapshot ?? (await loadFallbackSnapshot(asset.symbol, selectedIdentity));
   const candles = feed?.candles ?? [];
   const assessed = signal ? isAssessed(signal) : false;
   const aiState = signal ? (assessed ? signal.signal : t.monitoring) : t.unavailable;
   const updatedAt = assessed ? signal?.updatedAt ?? snapshot?.updatedAt ?? null : snapshot?.updatedAt ?? signal?.updatedAt ?? null;
   const summary = assessed && signal ? buildSummary(signal) : snapshot ? buildSnapshotSummary(snapshot) : signal ? buildSummary(signal) : null;
-  const chartExchange = feed?.exchange ?? snapshot?.exchange ?? signal?.exchange ?? "Market";
-  const chartSymbol = feed?.symbol ?? asset.symbol;
+  const chartExchange = feed?.exchange ?? snapshot?.exchange ?? signal?.exchange ?? identity?.exchange ?? "Market";
+  const chartSymbol = feed?.symbol ?? identity?.instrument ?? asset.symbol;
   const title = seoTitle(locale, asset.name, asset.symbol);
   const marketsHref = pathForLocale("/markets", locale);
   const homeHref = pathForLocale("/", locale);
@@ -128,7 +132,7 @@ export default async function SymbolAnalysisContent({ symbolSlug, locale }: { sy
 
       <section className={styles.hero}>
         <div className={styles.badge}><Sparkles size={15} /> {t.badge}</div>
-        <p className={styles.eyebrow}>{asset.category} · {asset.symbol}</p>
+        <p className={styles.eyebrow}>{category} · {identity?.instrument ?? asset.symbol}</p>
         <h1>{title}</h1>
         <p className={styles.lead}>{t.lead(asset.name)}</p>
         <div className={styles.actions}>
@@ -151,6 +155,9 @@ export default async function SymbolAnalysisContent({ symbolSlug, locale }: { sy
               <Metric label={t.aiState} value={aiState} />
               <Metric label={t.volume} value={formatVolume(snapshot?.volume ?? null, t.numberLocale)} />
               <Metric label={t.confidence} value={assessed && signal ? formatPercent(signal.confidence) : "—"} />
+              <Metric label="Alpha" value={assessed && signal ? formatPercent(signal.alpha) : "—"} />
+              <Metric label={t.expectedRoi} value={assessed && signal ? formatSignedPercent(signal.expectedRoi) : "—"} />
+              <Metric label={t.rr} value={assessed && signal && signal.riskReward !== null ? `${signal.riskReward.toFixed(2)} : 1` : "—"} />
               <Metric label={t.riskModel} value={assessed && signal && signal.riskScore !== null ? `${Math.round(signal.riskScore)} / 100` : signal ? t.awaiting : t.unavailable} />
             </div>
           </div>
