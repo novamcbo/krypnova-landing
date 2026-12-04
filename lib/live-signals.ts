@@ -40,6 +40,15 @@ const signalsPool = signalConnectionString
     })
   : null;
 
+if (signalsPool && signalsPool.listenerCount("error") === 0) {
+  signalsPool.on("error", (error: Error & { code?: string }) => {
+    console.error("[public-signals] idle connection error", {
+      name: error.name,
+      code: error.code ?? "UNKNOWN",
+    });
+  });
+}
+
 if (process.env.NODE_ENV !== "production" && signalsPool) {
   global.krypnovaSignalsPool = signalsPool;
 }
@@ -314,6 +323,13 @@ export function baseAsset(symbol: string): string {
   return BASE_ALIASES[value] ?? value;
 }
 
+export function baseAssetAliases(base: string): string[] {
+  return [
+    base,
+    ...Object.keys(BASE_ALIASES).filter((alias) => BASE_ALIASES[alias] === base),
+  ];
+}
+
 export async function findSymbolSignal(
   query: string,
 ): Promise<PublicMarketSignal | null> {
@@ -324,11 +340,7 @@ export async function findSymbolSignal(
   const base = baseAsset(query);
   if (!/^[A-Z0-9]{2,12}$/.test(base)) return null;
 
-  const aliases = [base];
-  for (const [alias, canonical] of Object.entries(BASE_ALIASES)) {
-    if (canonical === base) aliases.push(alias);
-  }
-  const patterns = aliases.map((alias) => `%${alias}%`);
+  const patterns = baseAssetAliases(base).map((alias) => `%${alias}%`);
 
   const userId = process.env.PUBLIC_SIGNALS_USER_ID ?? "";
   const result = await signalsPool.query<DecisionRow>(

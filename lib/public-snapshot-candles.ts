@@ -1,5 +1,5 @@
 import { Pool, type QueryResultRow } from "pg";
-import { baseAsset } from "@/lib/live-signals";
+import { baseAsset, baseAssetAliases } from "@/lib/live-signals";
 
 export type SnapshotCandle = {
   time: string;
@@ -19,6 +19,7 @@ export type SnapshotCandleFeed = {
 type CandleRow = QueryResultRow & {
   exchange: unknown;
   symbol: unknown;
+  asset_class: unknown;
   bucket: unknown;
   open: unknown;
   high: unknown;
@@ -26,6 +27,8 @@ type CandleRow = QueryResultRow & {
   close: unknown;
   volume: unknown;
 };
+
+const LEGACY_STOCK_TICKERS = new Set(["AAPL", "NVDA", "TSLA"]);
 
 declare global {
   // eslint-disable-next-line no-var
@@ -50,6 +53,15 @@ const pool = connectionString
       connectionTimeoutMillis: 8_000,
     })
   : null;
+
+if (pool && pool.listenerCount("error") === 0) {
+  pool.on("error", (error: Error & { code?: string }) => {
+    console.error("[public-candles] idle connection error", {
+      name: error.name,
+      code: error.code ?? "UNKNOWN",
+    });
+  });
+}
 
 if (process.env.NODE_ENV !== "production" && pool) {
   global.krypnovaPublicCandlePool = pool;
@@ -78,6 +90,52 @@ function displayExchange(value: unknown): string {
   return names[raw.toLowerCase()] ?? raw;
 }
 
+function snapshotSymbols(base: string): string[] {
+  return baseAssetAliases(base).flatMap((alias) => [
+    alias,
+    `${alias}USD`,
+    `${alias}ZUSD`,
+    `X${alias}ZUSD`,
+  ]);
+}
+
+function rawSnapshotSymbols(base: string): string[] {
+  const symbols = new Set<string>();
+  for (const alias of baseAssetAliases(base)) {
+    const variants = [
+      alias,
+      ...["", "/", "-", "_", ":"].map((separator) => `${alias}${separator}USD`),
+      `${alias}ZUSD`,
+      `X${alias}ZUSD`,
+    ];
+    for (const symbol of variants) {
+      symbols.add(symbol);
+      symbols.add(symbol.toLowerCase());
+    }
+  }
+  return Array.from(symbols);
+}
+
+function canonicalSnapshotSymbol(row: CandleRow, base: string): string | null {
+  const raw = String(row.symbol ?? "").trim().toUpperCase();
+  const compact = raw.replace(/[/\-_:]/g, "");
+  const exchange = String(row.exchange ?? "").trim().toLowerCase();
+  const assetClass = String(row.asset_class ?? "").trim().toLowerCase();
+
+  // Bare US-equity tickers have no quote suffix. Crypto must explicitly be
+  // quoted in USD: EUR, USDT and USDC are separate instruments, not dollar bars.
+  if (compact === base) {
+    const equity = ["stock", "stocks", "equity", "equities", "us_equity"].includes(assetClass);
+    // Older snapshots omit asset_class. Accept the supported stock tickers
+    // in that case, without treating an unqualified BTC as a dollar pair.
+    const legacyStock = !assetClass && LEGACY_STOCK_TICKERS.has(base);
+    return exchange === "alpaca" && (equity || legacyStock) ? base : null;
+  }
+  if (!compact.endsWith("USD") || baseAsset(raw) !== base) return null;
+  if (!snapshotSymbols(base).includes(compact)) return null;
+  return `${base}/USD`;
+}
+
 async function queryHistory(
   base: string,
   preferredExchange: string,
@@ -90,12 +148,13 @@ async function queryHistory(
         SELECT
           exchange::text AS exchange,
           symbol::text AS symbol,
+          asset_class::text AS asset_class,
           ts,
           last_price::double precision AS price,
           COALESCE(volume::double precision, 0) AS volume,
           date_trunc('hour', ts) AS bucket
         FROM top_movers_snapshots
-        WHERE replace(replace(replace(replace(upper(symbol::text), '-', ''), '/', ''), '_', ''), ':', '') LIKE $1
+        WHERE symbol = ANY($1::varchar[])
           AND ts >= now() - interval '45 days'
           AND last_price IS NOT NULL
           AND ($2 = '' OR lower(exchange::text) = lower($2))
@@ -111,6 +170,7 @@ async function queryHistory(
         SELECT
           exchange,
           symbol,
+          max(asset_class) AS asset_class,
           bucket,
           max(price) FILTER (WHERE rn_open = 1) AS open,
           max(price) AS high,
@@ -120,56 +180,55 @@ async function queryHistory(
         FROM ranked
         GROUP BY exchange, symbol, bucket
       )
-      SELECT exchange, symbol, bucket, open, high, low, close, volume
+      SELECT exchange, symbol, asset_class, bucket, open, high, low, close, volume
       FROM hourly
       ORDER BY bucket DESC
       LIMIT 240
     `,
-    [`${base}%`, preferredExchange],
+    [rawSnapshotSymbols(base), preferredExchange],
   );
 
-  const byExchange = new Map<string, CandleRow[]>();
+  const byInstrument = new Map<string, {
+    exchange: string;
+    symbol: string;
+    candles: Map<string, SnapshotCandle>;
+  }>();
   for (const row of result.rows) {
-    if (baseAsset(String(row.symbol ?? "")) !== base) continue;
-    const key = String(row.exchange ?? "").toLowerCase();
-    const rows = byExchange.get(key) ?? [];
-    rows.push(row);
-    byExchange.set(key, rows);
+    const symbol = canonicalSnapshotSymbol(row, base);
+    if (!symbol) continue;
+    const exchange = displayExchange(row.exchange);
+    const key = `${exchange.toLowerCase()}:${symbol}`;
+    const open = finite(row.open);
+    const high = finite(row.high);
+    const low = finite(row.low);
+    const close = finite(row.close);
+    const volume = finite(row.volume) ?? 0;
+    const time = new Date(String(row.bucket));
+    if (
+      Number.isNaN(time.getTime()) ||
+      open === null ||
+      high === null ||
+      low === null ||
+      close === null ||
+      open <= 0 ||
+      close <= 0
+    ) continue;
+
+    const group = byInstrument.get(key) ?? { exchange, symbol, candles: new Map<string, SnapshotCandle>() };
+    const bucket = time.toISOString();
+    // Multiple spellings (BTC-USD, BTC/USD, XXBTZUSD) identify the same pair.
+    // Keep one candle per hour instead of drawing duplicate timestamps.
+    if (!group.candles.has(bucket)) {
+      group.candles.set(bucket, { time: bucket, open, high, low, close, volume });
+    }
+    byInstrument.set(key, group);
   }
 
-  const selected = Array.from(byExchange.entries())
-    .sort((a, b) => b[1].length - a[1].length)[0]?.[1];
-  if (!selected?.length) return null;
+  const selected = Array.from(byInstrument.values())
+    .sort((a, b) => b.candles.size - a.candles.size)[0];
+  if (!selected) return null;
 
-  const rawCandles = selected
-    .map((row): SnapshotCandle | null => {
-      const open = finite(row.open);
-      const high = finite(row.high);
-      const low = finite(row.low);
-      const close = finite(row.close);
-      const volume = finite(row.volume) ?? 0;
-      const time = new Date(String(row.bucket));
-      if (
-        Number.isNaN(time.getTime()) ||
-        open === null ||
-        high === null ||
-        low === null ||
-        close === null ||
-        open <= 0 ||
-        close <= 0
-      ) {
-        return null;
-      }
-      return {
-        time: time.toISOString(),
-        open,
-        high,
-        low,
-        close,
-        volume,
-      };
-    })
-    .filter((item): item is SnapshotCandle => Boolean(item))
+  const rawCandles = Array.from(selected.candles.values())
     .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
     .slice(-120);
 
@@ -189,8 +248,8 @@ async function queryHistory(
   });
 
   return {
-    exchange: displayExchange(selected[0]?.exchange),
-    symbol: String(selected[0]?.symbol ?? base).trim().toUpperCase(),
+    exchange: selected.exchange,
+    symbol: selected.symbol,
     candles,
   };
 }

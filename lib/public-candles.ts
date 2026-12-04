@@ -23,6 +23,7 @@ const COINBASE_URL = "https://api.exchange.coinbase.com";
 const CRYPTO = new Set(["BTC", "ETH", "SOL", "XRP"]);
 const STOCKS = new Set(["AAPL", "NVDA", "TSLA"]);
 const TIMEOUT_MS = 5_000;
+const STOCK_HISTORY_MS = 30 * 24 * 60 * 60 * 1_000;
 
 function finite(value: unknown): number | null {
   const parsed = Number(value);
@@ -116,28 +117,24 @@ async function krakenTokenizedPair(symbol: string): Promise<{ pair: string; disp
   if (!payload.result || typeof payload.result !== "object") return null;
 
   const base = symbol.toUpperCase();
-  const candidates = Object.entries(payload.result as Record<string, KrakenAssetPair>)
-    .map(([key, value]) => {
-      const altname = String(value?.altname ?? "").toUpperCase();
-      const wsname = String(value?.wsname ?? "").toUpperCase();
-      const combined = `${key.toUpperCase()} ${altname} ${wsname}`;
-      let score = 0;
-      if (altname.startsWith(`${base}X`)) score += 6;
-      if (wsname.startsWith(`${base}X/`)) score += 6;
-      if (key.toUpperCase().startsWith(`${base}X`)) score += 5;
-      if (combined.includes(base)) score += 2;
-      if (combined.includes("USD")) score += 2;
-      if (combined.includes("X")) score += 1;
-      return { key, altname, wsname, score };
-    })
-    .filter((item) => item.score >= 5)
-    .sort((a, b) => b.score - a.score);
+  const expectedPair = `${base}XUSD`;
+  const expectedDisplay = `${base}X/USD`;
 
-  const best = candidates[0];
-  if (!best) return null;
-  const pair = best.altname || best.key;
-  const display = best.wsname || `${base}X/USD`;
-  return { pair, display };
+  // A chart for an equity must never fall back to a similarly named asset
+  // or a different quote currency. Keep the xStock identity in its label.
+  for (const [key, value] of Object.entries(payload.result as Record<string, KrakenAssetPair>)) {
+    const altname = String(value?.altname ?? "").toUpperCase();
+    const wsname = String(value?.wsname ?? "").toUpperCase();
+    const matches = key.toUpperCase() === expectedPair
+      || altname === expectedPair
+      || wsname === expectedDisplay;
+    if (!matches) continue;
+    if (altname && altname !== expectedPair) continue;
+    if (wsname && wsname !== expectedDisplay) continue;
+    return { pair: altname || key, display: expectedDisplay };
+  }
+
+  return null;
 }
 
 async function krakenTokenizedStockFeed(symbol: string): Promise<PublicCandleFeed | null> {
@@ -176,6 +173,10 @@ async function alpacaStockFeed(symbol: string): Promise<PublicCandleFeed | null>
   url.searchParams.set("limit", "120");
   url.searchParams.set("feed", "iex");
   url.searchParams.set("adjustment", "raw");
+  // Alpaca otherwise starts at the current day. Ask for recent history so
+  // early sessions, weekends and holidays still have enough hourly bars.
+  url.searchParams.set("start", new Date(Date.now() - STOCK_HISTORY_MS).toISOString());
+  url.searchParams.set("sort", "desc");
 
   const data = await fetchJson(url.toString(), {
     headers: {

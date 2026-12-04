@@ -4,11 +4,19 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowRight, Check, Gift, Lock, Sparkles } from "lucide-react";
 import type { PublicSignalsResponse } from "@/lib/signal-types";
 import type { Locale } from "@/lib/i18n";
+import { ANALYZE_INPUT_MAX_LENGTH, parseAnalyzeSymbol } from "@/lib/analyze-symbol";
 
 const registerUrl = "https://app.krypnova.com/register";
 const FALLBACK_CHIPS = ["BTC/USD", "ETH/USD", "SOL/USD", "DOGE/USD", "ADA/USD", "LINK/USD"];
 const CONSENT_KEY = "krypnova-analyze-consent-v1";
 const CREATOR_KEY = "krypnova-analyze-key";
+
+const inputCopy = {
+  en: { help: 'Enter one symbol, e.g. LTC or ETH/USD. You can also type "analyze LTC".', invalid: 'Enter one symbol or a short command such as "analyze LTC".', placeholder: "LTC or analyze LTC" },
+  es: { help: 'Escribe un símbolo, por ejemplo LTC o ETH/USD. También puedes escribir "analiza LTC".', invalid: 'Escribe un solo símbolo o una orden breve como "analiza LTC".', placeholder: "LTC o analiza LTC" },
+  pt: { help: 'Digite um símbolo, como LTC ou ETH/USD. Você também pode escrever "analise LTC".', invalid: 'Digite um único símbolo ou um comando curto como "analise LTC".', placeholder: "LTC ou analise LTC" },
+  fr: { help: 'Saisissez un symbole, par exemple LTC ou ETH/USD, ou une commande comme "analyse LTC".', invalid: 'Saisissez un seul symbole ou une commande courte comme "analyse LTC".', placeholder: "LTC ou analyse LTC" },
+} satisfies Record<Locale, Record<string, string>>;
 
 const copy = {
   en: { title: "Try Exion AI — Complimentary Market Assessment", sub: "One complimentary analysis every 24 hours.", analyze: "Analyze", analyzing: "Analyzing…", edu: "Educational AI Market Assessment.", disclaimer: "Exion provides analytical market intelligence for educational and informational purposes only. It does not provide financial, investment, legal, or tax advice, nor a recommendation to buy, sell, or hold any asset. Trading and investing involve risk, including the possible loss of capital.", consent: "I understand this analysis is provided for educational purposes only and is not financial advice.", unavailable: "Analysis is temporarily unavailable. Please try again soon.", quota: "That's today's complimentary assessment — thanks for exploring with Exion.", quotaTail: "Beta members enjoy unlimited assessments anytime.", continue: "Continue with the free Beta", subset: "The complimentary demo showcases a subset of Exion's live market assessments. The full Krypnova Beta supports a much broader market universe.", explore: "Or explore one Exion is watching right now:", market: "Market", auction: "Auction", confidence: "Confidence", roi: "Expected ROI", today: "Today", volume: "Volume", levels: "Key Levels — members only", support: "Support", resistance: "Resistance", trigger: "Buy Trigger", risk: "Risk Level", gift: "That one was on the house — your complimentary assessment is still yours to use. Explore another market anytime.", unlock: "Unlock Exion AI", resultDisclaimer: "This assessment is generated for informational and educational purposes only. It is not a recommendation to buy, sell, or hold any financial asset. Trading and investing involve risk, including the possible loss of principal.", publicDemo: "Public Demo", demo1: "Selected live assessments", demo2: "One complimentary analysis every 24 hours", inside: "Inside Krypnova Beta", beta1: "Search the full supported market universe", beta2: "Live AI Copilot", beta3: "Full execution plans", beta4: "Unlimited market assessments", paper: "Paper mode", asOf: "as of", bullish: "Bullish", bearish: "Bearish", neutral: "Neutral" },
@@ -21,6 +29,7 @@ interface AnalyzeResult { allowed: boolean; found?: boolean; counted?: boolean; 
 
 export default function AnalyzeBox({ locale = "en" }: { locale?: Locale }) {
   const t = copy[locale];
+  const inputText = inputCopy[locale];
   const [query, setQuery] = useState("");
   const [chips, setChips] = useState<string[]>(FALLBACK_CHIPS);
   const [loading, setLoading] = useState(false);
@@ -42,7 +51,19 @@ export default function AnalyzeBox({ locale = "en" }: { locale?: Locale }) {
     fetch("/api/public/live-signals?limit=6").then((r) => r.json() as Promise<PublicSignalsResponse>).then((body) => { const symbols = body.signals?.map((signal) => formatPair(signal.symbol)) ?? []; if (symbols.length >= 3) setChips(symbols.slice(0, 6)); }).catch(() => undefined);
   }, []);
 
-  const analyze = async (symbol: string) => { const trimmed = symbol.trim(); if (!trimmed || loading) return; if (!consented) { setPendingSymbol(trimmed); return; } await runAnalysis(trimmed); };
+  const analyze = async (input: string) => {
+    if (!input.trim() || loading) return;
+    const symbol = parseAnalyzeSymbol(input);
+    if (!symbol) {
+      setError(inputText.invalid);
+      setResult(null);
+      setPendingSymbol(null);
+      return;
+    }
+    setError(null);
+    if (!consented) { setPendingSymbol(symbol); return; }
+    await runAnalysis(symbol);
+  };
   const acceptConsent = () => { try { window.localStorage.setItem(CONSENT_KEY, "1"); } catch {} setConsented(true); const symbol = pendingSymbol; setPendingSymbol(null); if (symbol) void runAnalysis(symbol); };
   const runAnalysis = async (trimmed: string) => {
     setLoading(true); setError(null); setResult(null);
@@ -51,18 +72,19 @@ export default function AnalyzeBox({ locale = "en" }: { locale?: Locale }) {
       try { const creatorKey = window.localStorage.getItem(CREATOR_KEY); if (creatorKey) headers["x-analyze-key"] = creatorKey; } catch {}
       const response = await fetch("/api/public/analyze", { method: "POST", headers, body: JSON.stringify({ symbol: trimmed }), cache: "no-store" });
       const body = (await response.json()) as AnalyzeResult & { message?: string };
-      if (response.status === 429) setResult({ allowed: false, resetAt: body.resetAt, message: body.message }); else if (!response.ok) setError(body.message ?? t.unavailable); else setResult(body);
+      if (response.status === 429) setResult({ allowed: false, resetAt: body.resetAt, message: body.message }); else if (!response.ok) setError(response.status === 400 ? inputText.invalid : response.status >= 500 ? t.unavailable : body.message ?? t.unavailable); else setResult(body);
     } catch { setError(t.unavailable); } finally { setLoading(false); }
   };
   const onSubmit = (event: FormEvent) => { event.preventDefault(); void analyze(query); };
 
   return <>
     <label htmlFor="analyze-symbol">{t.title}</label><p className="analyzeSub">{t.sub}</p>
-    <form className="symbols" onSubmit={onSubmit}><input id="analyze-symbol" className="analyzeInput" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="BTC, ETH, SOL…" maxLength={15} autoComplete="off" /><button type="submit" disabled={loading}>{loading ? t.analyzing : t.analyze}</button></form>
+    <form className="symbols" onSubmit={onSubmit}><input id="analyze-symbol" className="analyzeInput" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={inputText.placeholder} maxLength={ANALYZE_INPUT_MAX_LENGTH} aria-describedby="analyze-help" autoComplete="off" /><button type="submit" disabled={loading}>{loading ? t.analyzing : t.analyze}</button></form>
+    <p id="analyze-help" className="analyzeSub">{inputText.help}</p>
     <p className="analyzeDisclaimer"><strong>{t.edu}</strong> {t.disclaimer}</p>
     {pendingSymbol && !consented && <div className="analyzeResult analyzeConsent"><label><input type="checkbox" onChange={acceptConsent} /><span>{t.consent}</span></label></div>}
     <div className="symbols analyzeChips">{chips.map((chip) => <span key={chip} role="button" tabIndex={0} onClick={() => { setQuery(chip); void analyze(chip); }} onKeyDown={(e) => { if (e.key === "Enter") { setQuery(chip); void analyze(chip); } }}>{chip}</span>)}</div>
-    {error && <p className="analyzeError">{error}</p>}
+    {error && <p className="analyzeError" role="alert">{error}</p>}
     {result && !result.allowed && <div className="analyzeResult analyzeLimit"><p><Sparkles size={15} /> {t.quota} {t.quotaTail}</p><DemoVsBeta locale={locale} /><a href={registerUrl} className="button small">{t.continue} <ArrowRight size={15} /></a></div>}
     {result?.allowed && result.found === false && <div className="analyzeResult"><p>{result.message}</p><p className="analyzeSubsetNote">{t.subset}</p><DemoVsBeta locale={locale} /><a href={registerUrl} className="button small">{t.continue} <ArrowRight size={15} /></a>{result.suggestions && result.suggestions.length > 0 && <><p className="analyzeSuggestLabel">{t.explore}</p><div className="symbols analyzeChips">{result.suggestions.map((s) => <span key={s} role="button" tabIndex={0} onClick={() => { setQuery(formatPair(s)); void analyze(s); }}>{formatPair(s)}</span>)}</div></>}</div>}
     {result?.allowed && result.found && <div className="analyzeResult"><div className="analyzeResultTop"><div><strong>{formatPair(result.symbol ?? "")}</strong><small>{result.exchange} · {t.paper}{result.updatedAt ? ` · ${t.asOf} ${formatAgo(result.updatedAt, locale)}` : ""}</small></div><b className={`analyzeSignal analyze${result.signal}`}>{result.signal}</b></div>{typeof result.price === "number" && <p className="analyzePrice">{formatPrice(result.price, locale)}</p>}<div className="analyzeTiles">{result.marketBias && <div className="analyzeTile"><span>{t.market}</span><strong className={result.marketBias === "long" ? "analyzeBull" : result.marketBias === "short" ? "analyzeBear" : undefined}>{result.marketBias === "long" ? t.bullish : result.marketBias === "short" ? t.bearish : t.neutral}</strong></div>}{result.auctionState && <div className="analyzeTile"><span>{t.auction}</span><strong>{prettyAuction(result.auctionState)}</strong></div>}{typeof result.confidence === "number" && result.confidence > 0 && <div className="analyzeTile"><span>{t.confidence}</span><strong>{result.confidence}%</strong></div>}{typeof result.expectedRoi === "number" && result.expectedRoi !== 0 && <div className="analyzeTile"><span>{t.roi}</span><strong>{result.expectedRoi > 0 ? "+" : ""}{result.expectedRoi}%</strong></div>}{typeof result.todayChange === "number" && <div className="analyzeTile"><span>{t.today}</span><strong className={result.todayChange >= 0 ? "analyzeBull" : "analyzeBear"}>{result.todayChange >= 0 ? "+" : ""}{result.todayChange.toFixed(2)}%</strong></div>}{typeof result.volume === "number" && result.volume > 0 && <div className="analyzeTile"><span>{t.volume}</span><strong>{new Intl.NumberFormat(intlLocale(locale), { notation: "compact" }).format(result.volume)}</strong></div>}</div><p>{result.summary}</p><div className="analyzeLevels"><p>{t.levels}</p><div>{[t.support, t.resistance, t.trigger, t.risk].map((level) => <span key={level}>{level} <Lock size={12} /></span>)}</div></div>{result.counted === false && <p className="analyzeFreeNote"><Gift size={14} /> {t.gift}</p>}<a href={registerUrl} className="button small">{t.unlock} <ArrowRight size={15} /></a><p className="analyzeDisclaimer">{t.resultDisclaimer}</p></div>}
