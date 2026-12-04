@@ -35,3 +35,18 @@ test("same ticker does not mix venues, quote currencies or tokenized stock", () 
   assert.ok(!m.instrumentVariants(i).includes("FET/USDT"));
   assert.equal(m.isUsdPair(i),true);
 });
+
+test("card link pins the precise assessment, including timestamp and raw symbol", () => {
+  const at = "2026-12-04T17:35:16.123Z";
+  const u = new URL(m.marketAnalysisPath("FETUSD", "Kraken", at), "https://example.test");
+  assert.deepEqual(m.parseMarketIdentity("fet", Object.fromEntries(u.searchParams)), {exchange:"kraken",instrument:"FETUSD",assessmentAt:at});
+  assert.equal(m.parseMarketIdentity("fet",{exchange:"kraken",instrument:"FETUSD",at:"not-a-date"}),null);
+  assert.equal(m.parseMarketIdentity("fet",{exchange:"kraken",instrument:"FETUSD",at:"2026-02-31T00:00:00.000Z"}),null);
+  assert.equal(m.parseMarketIdentity("fet",{exchange:"kraken",instrument:"FETUSD",at:[at,at]}),null);
+});
+test("canonical dedup preserves exchange and quote identity", () => {
+  assert.equal(m.marketKey("FETUSD","Kraken"),m.marketKey("FET/USD","Kraken"));
+  assert.notEqual(m.marketKey("FETUSD","Kraken"),m.marketKey("FETUSD","Coinbase"));
+  assert.notEqual(m.marketKey("FETUSD","Kraken"),m.marketKey("FETUSDT","Kraken"));
+  assert.equal(m.marketKey("XXBTZUSD","Kraken"),m.marketKey("BTC/USD","Kraken"));
+});

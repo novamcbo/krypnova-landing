@@ -1,6 +1,6 @@
 // Shared browser/server route contract. No database, network or trading imports.
-export type MarketIdentity = { exchange: string; instrument: string };
-export type MarketSearch = { exchange?: string | string[]; instrument?: string | string[] };
+export type MarketIdentity = { exchange: string; instrument: string; assessmentAt?: string };
+export type MarketSearch = { exchange?: string | string[]; instrument?: string | string[]; at?: string | string[] };
 const QUOTES = ["USDT", "USDC", "USD", "EUR", "GBP", "JPY", "CAD", "PERP"];
 const INSTRUMENT = /^[A-Z0-9]+(?:[./_:-][A-Z0-9]+)*$/;
 const EXCHANGE = /^[a-z0-9][a-z0-9 _-]{0,31}$/;
@@ -35,10 +35,11 @@ export function parseMarketIdentity(slug: string, params: MarketSearch = {}): Ma
   const instrument = params.instrument.trim().toUpperCase();
   if (!EXCHANGE.test(exchange) || instrument.length > 40 || !INSTRUMENT.test(instrument)) return null;
   if (marketSlug(instrument, exchange) !== slug.toLowerCase()) return null;
-  return { exchange, instrument };
+  if (params.at !== undefined && (typeof params.at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(params.at) || !Number.isFinite(Date.parse(params.at)) || new Date(params.at).toISOString() !== params.at)) return null;
+  return { exchange, instrument, ...(typeof params.at === "string" ? { assessmentAt: params.at } : {}) };
 }
 export function hasMarketIdentity(params: MarketSearch = {}): boolean {
-  return params.exchange !== undefined || params.instrument !== undefined;
+  return params.exchange !== undefined || params.instrument !== undefined || params.at !== undefined;
 }
 export function matchesMarketIdentity(symbol: string, exchange: string, identity: MarketIdentity): boolean {
   return exchangeKey(exchange) === exchangeKey(identity.exchange)
@@ -60,10 +61,14 @@ export function instrumentVariants(identity: MarketIdentity): string[] {
   }
   return Array.from(variants).flatMap(v => [v, v.toLowerCase()]);
 }
-export function marketAnalysisPath(symbol: string, exchange: string): string {
+export function marketAnalysisPath(symbol: string, exchange: string, assessmentAt?: string): string {
   const slug = marketSlug(symbol, exchange);
   const params = new URLSearchParams({ exchange: exchangeKey(exchange), instrument: symbol });
+  if (assessmentAt) params.set("at", assessmentAt);
   return "/markets/" + encodeURIComponent(slug) + "?" + params.toString();
+}
+export function marketKey(symbol: string, exchange: string): string {
+  return exchangeKey(exchange) + ":" + instrumentKey(symbol, exchange);
 }
 export function isUsdPair(identity: MarketIdentity): boolean {
   const key = instrumentKey(identity.instrument, identity.exchange);

@@ -99,8 +99,8 @@ export default function LiveSignals({ locale = "en" }: { locale?: Locale }) {
 function SignalCard({ signal, locale }: { signal: PublicMarketSignal; locale: Locale }) {
   const t = copy[locale];
   const directionClass = signal.signal === "LONG" ? styles.long : signal.signal === "SHORT" ? styles.short : signal.signal === "REJECT" ? styles.reject : styles.watch;
-  const assessed = Boolean(signal.confidence || signal.alpha || signal.expectedRoi || signal.riskScore !== null);
-  const analysisHref = pathForLocale(marketAnalysisPath(signal.symbol, signal.exchange), locale);
+  const assessed = Boolean(signal.confidence || signal.alpha);
+  const analysisHref = pathForLocale(marketAnalysisPath(signal.symbol, signal.exchange, signal.updatedAt), locale);
 
   return (
     <article className={styles.signalCard}>
@@ -125,10 +125,10 @@ function SignalCard({ signal, locale }: { signal: PublicMarketSignal; locale: Lo
 function Metric({ label, value, title }: { label: string; value: string; title?: string }) {
   return <div className={styles.metric} title={title}><span>{label}</span><strong>{value}</strong></div>;
 }
-function formatPercent(value: number | null) { return value === null ? "—" : `${value.toFixed(value % 1 === 0 ? 0 : 1)}%`; }
+function formatPercent(value: number | null) { return value === null ? "—" : `${value.toFixed(value % 1 === 0 ? 0 : 2)}%`; }
 function formatSignedPercent(value: number | null) { if (value === null) return "—"; return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`; }
 function formatRatio(value: number | null) { return value === null ? "—" : `${value.toFixed(2)} : 1`; }
-function formatScore(value: number | null) { return value === null ? "—" : `${Math.round(value)} / 100`; }
+function formatScore(value: number | null) { return value === null ? "—" : `${value.toFixed(2)} / 100`; }
 function intlLocale(locale: Locale) { return locale === "en" ? "en-US" : locale === "pt" ? "pt-BR" : locale; }
 function formatDateTime(value: string, locale: Locale) { const date = new Date(value); if (Number.isNaN(date.getTime())) return "—"; return new Intl.DateTimeFormat(intlLocale(locale), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date); }
 function formatPrice(value: number, locale: Locale) { const digits = value >= 1000 ? 2 : value >= 1 ? 4 : 6; return `$${value.toLocaleString(intlLocale(locale), { minimumFractionDigits: 2, maximumFractionDigits: digits })}`; }

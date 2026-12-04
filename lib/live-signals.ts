@@ -1,5 +1,5 @@
 import { Pool, type QueryResultRow } from "pg";
-import { instrumentVariants, matchesMarketIdentity, type MarketIdentity } from "@/lib/market-route";
+import { instrumentVariants, marketKey, matchesMarketIdentity, type MarketIdentity } from "@/lib/market-route";
 import type {
   MarketSnapshot,
   PublicMarketSignal,
@@ -239,7 +239,7 @@ function normalizeRow(row: DecisionRow): PublicMarketSignal {
         riskPayload.risk_score,
       ),
     ),
-    updatedAt: new Date(String(row.ts)).toISOString(),
+    updatedAt: row.ts instanceof Date ? row.ts.toISOString() : new Date(String(row.ts)).toISOString(),
   };
 }
 
@@ -262,7 +262,7 @@ export async function loadPublicSignals(options?: {
       SELECT exchange, symbol, action, payload, ts
       FROM krypnova_decision_events
       WHERE ($1 = '' OR user_id = $1)
-      ORDER BY ts DESC
+      ORDER BY ts DESC, decision_id DESC
       LIMIT $2
     `,
     [userId, fetchLimit],
@@ -275,7 +275,7 @@ export async function loadPublicSignals(options?: {
     if (!modeMatches(payload, mode)) continue;
 
     const normalized = normalizeRow(row);
-    const key = `${normalized.exchange}:${normalized.symbol}`;
+    const key = marketKey(normalized.symbol, normalized.exchange);
     if (!unique.has(key)) unique.set(key, normalized);
   }
 
@@ -340,9 +340,11 @@ export async function findSymbolSignal(
   }
 
   const base = baseAsset(query);
-  if (!identity && !/^[A-Z0-9]{1,40}$/.test(base)) return null;
+  if (!identity && (base.length > 40 || !/^[A-Z0-9]+(?:\.[A-Z0-9]+)*$/.test(base))) return null;
 
   const patterns = baseAssetAliases(base).map((alias) => `%${alias}%`);
+  const pinned = identity?.assessmentAt;
+  const exact = "symbol = ANY($2::varchar[]) AND (lower(exchange::text) = $3 OR ($3 = 'coinbase' AND lower(exchange::text) = 'coinbase_advanced'))";
 
   const userId = process.env.PUBLIC_SIGNALS_USER_ID ?? "";
   const result = await signalsPool.query<DecisionRow>(
@@ -350,17 +352,20 @@ export async function findSymbolSignal(
       SELECT exchange, symbol, action, payload, ts
       FROM krypnova_decision_events
       WHERE ($1 = '' OR user_id = $1)
-        AND ${identity ? "symbol = ANY($2::varchar[]) AND (lower(exchange::text) = $3 OR ($3 = 'coinbase' AND lower(exchange::text) = 'coinbase_advanced'))" : "replace(replace(upper(symbol), '-', ''), '/', '') LIKE ANY($2::text[])"}
-      ORDER BY ts DESC
+        AND ${identity ? exact : "replace(replace(upper(symbol), '-', ''), '/', '') LIKE ANY($2::text[])"}
+        ${pinned ? "AND ts >= $4::timestamptz AND ts < $4::timestamptz + interval '1 millisecond' AND upper(symbol) = $5" : ""}
+      ORDER BY ts DESC, decision_id DESC
       LIMIT 40
     `,
-    identity ? [userId, instrumentVariants(identity), identity.exchange] : [userId, patterns],
+    identity ? [userId, instrumentVariants(identity), identity.exchange, ...(pinned ? [pinned, identity.instrument.toUpperCase()] : [])] : [userId, patterns],
   );
 
   const matches = result.rows
-    .filter((row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) && modeMatches(asRecord(row.payload), "Paper") : baseAsset(String(row.symbol ?? "")) === base)
+    .filter((row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) && modeMatches(asRecord(row.payload), "Paper") : baseAsset(String(row.symbol ?? "")) === base && modeMatches(asRecord(row.payload), "Paper"))
     .map((row) => normalizeRow(row));
   if (matches.length === 0) return null;
+  if (pinned) return matches.find(s => s.updatedAt === pinned && s.symbol === identity?.instrument) ?? null;
+  if (identity) return matches[0];
 
   // Prefer rich assessments, but only while they are fresh: a stale SHORT
   // next to today's bullish order-flow reads as a contradiction. Beyond the
@@ -420,6 +425,7 @@ export async function findMarketSnapshot(
   if (!match) return null;
 
   const toNumber = (value: unknown): number | null => {
+    if (value === null || value === undefined || value === "") return null;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : null;
   };
