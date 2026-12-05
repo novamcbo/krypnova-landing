@@ -122,7 +122,7 @@ export function buildSnapshotSummary(snapshot: MarketSnapshot): string {
     snapshot.price !== null ? ` is trading at ${formatPrice(snapshot.price)}` : "";
   const moveClause =
     snapshot.pctChange !== null
-      ? `, ${snapshot.pctChange >= 0 ? "up" : "down"} ${Math.abs(snapshot.pctChange).toFixed(2)}% today`
+      ? `${priceClause ? "," : " is"} ${snapshot.pctChange >= 0 ? "up" : "down"} ${Math.abs(snapshot.pctChange).toFixed(2)}% in the market reference`
       : "";
 
   return `${snapshot.symbol} (${snapshot.exchange})${priceClause}${moveClause}. Krypnova is monitoring this market for new Exion setups. Scored entries, exits and risk guidance appear only when Exion publishes a qualifying decision.`;

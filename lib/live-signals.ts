@@ -1,3 +1,4 @@
+import { positivePrice, type WaitingPlan } from "@/lib/daily-action";
 import { Pool, type QueryResultRow } from "pg";
 import { instrumentVariants, marketKey, matchesMarketIdentity, type MarketIdentity } from "@/lib/market-route";
 import type {
@@ -331,10 +332,14 @@ export function baseAssetAliases(base: string): string[] {
   ];
 }
 
-export async function findSymbolSignal(
+export async function findSymbolSignal(query: string, identity?: MarketIdentity | null): Promise<PublicMarketSignal | null> {
+  return (await findSymbolAssessment(query, identity))?.signal ?? null;
+}
+
+export async function findSymbolAssessment(
   query: string,
   identity?: MarketIdentity | null,
-): Promise<PublicMarketSignal | null> {
+): Promise<{ signal: PublicMarketSignal; plan: WaitingPlan | null; publishedAction: string | null } | null> {
   if (!signalsPool) {
     throw new Error("The market intelligence database is not configured.");
   }
@@ -362,26 +367,26 @@ export async function findSymbolSignal(
 
   const matches = result.rows
     .filter((row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) && modeMatches(asRecord(row.payload), "Paper") : baseAsset(String(row.symbol ?? "")) === base && modeMatches(asRecord(row.payload), "Paper"))
-    .map((row) => normalizeRow(row));
+    .map((row) => {
+      const signal = normalizeRow(row);
+      const payload = asRecord(row.payload);
+      // Never use a support/resistance estimate, an entry price, or a private
+      // account's plan as a substitute for explicitly published triggers.
+      const published = asRecord(payload.public_market_plan);
+      const action = String(row.action ?? "").trim().toUpperCase();
+      const scopedPaper = Boolean(userId) && payloadMode(payload) === "Paper";
+      const publishedAction = scopedPaper && ["WAIT", "BUY", "SELL", "LONG", "SHORT", "BUY ON BREAKOUT", "SELL ON BREAKDOWN", "REJECT"].includes(action) ? action : null;
+      const plan: WaitingPlan | null = scopedPaper &&
+        String(published.action ?? "").trim().toUpperCase() === action
+        ? { action, at: signal.updatedAt, buy: positivePrice(published.buy_trigger), sell: positivePrice(published.sell_trigger) }
+        : null;
+      return { signal, plan, publishedAction };
+    });
   if (matches.length === 0) return null;
-  if (pinned) return matches.find(s => s.updatedAt === pinned && s.symbol === identity?.instrument) ?? null;
-  if (identity) return matches[0];
-
-  // Prefer rich assessments, but only while they are fresh: a stale SHORT
-  // next to today's bullish order-flow reads as a contradiction. Beyond the
-  // freshness window we fall back to the latest monitoring row.
-  const FRESH_WINDOW_MS = 4 * 3_600_000;
-  const newest = Math.max(...matches.map((m) => Date.parse(m.updatedAt)));
-  const isFresh = (m: PublicMarketSignal) =>
-    newest - Date.parse(m.updatedAt) <= FRESH_WINDOW_MS;
-
-  return matches.sort((a, b) => {
-    const freshness = Number(isFresh(b)) - Number(isFresh(a));
-    if (freshness !== 0) return freshness;
-    const richness = signalRichness(b) - signalRichness(a);
-    if (richness !== 0) return richness;
-    return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
-  })[0];
+  if (pinned) return matches.find(s => s.signal.updatedAt === pinned && s.signal.symbol === identity?.instrument) ?? null;
+  // Rows are already ordered by the actual decision timestamp and event ID.
+  // A newer monitoring decision supersedes an older scored assessment.
+  return matches[0];
 }
 
 // Fallback source when Exion has no decision event for a symbol: the
