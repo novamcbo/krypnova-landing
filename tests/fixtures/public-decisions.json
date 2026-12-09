@@ -1,0 +1,299 @@
+[
+  {
+    "fixtureKind": "synthetic",
+    "exchange": "kraken",
+    "symbol": "TEST/USD",
+    "action": "BUY",
+    "approved": true,
+    "executed": true,
+    "ts": "2026-01-05T09:00:00.654321+00:00",
+    "payload": {
+      "exchange": "kraken",
+      "symbol": "TEST/USD",
+      "decision": "BUY",
+      "approved": true,
+      "executed": true,
+      "confidence": 0.76,
+      "final_score": 0.42,
+      "timeframe": "1h",
+      "ts": "2026-01-05T09:00:00.654321+00:00",
+      "metadata": {
+        "direction": "LONG",
+        "intent": "OPEN",
+        "execution_mode": "paper",
+        "market_price": 0.023456,
+        "stop_loss": 0.02275232,
+        "take_profit": 0.02556704,
+        "block_code": "",
+        "mi_risk_score": 46.5,
+        "net_roi_expected": null,
+        "risk_reward": 3,
+        "execution_result": {
+          "execution_mode": "paper",
+          "mode": "paper",
+          "account_mode": "paper",
+          "status": "filled",
+          "simulated": true,
+          "submitted": false,
+          "execution_transport": "internal_simulation",
+          "filled_avg_price": 0.023456
+        },
+        "rr_intelligence": {
+          "entry_price": 0.023456,
+          "gross_rr": 3,
+          "net_rr": 2.05
+        },
+        "risk_payload": {
+          "entry_price": 0.023456,
+          "current_price": 0.023456
+        }
+      }
+    }
+  },
+  {
+    "fixtureKind": "synthetic",
+    "exchange": "coinbase",
+    "symbol": "BTC-USD",
+    "action": "WAIT",
+    "approved": false,
+    "executed": false,
+    "ts": "2026-01-05T09:11:00.123456+00:00",
+    "payload": {
+      "exchange": "coinbase",
+      "symbol": "BTC-USD",
+      "decision": "WAIT",
+      "approved": false,
+      "executed": false,
+      "confidence": 0,
+      "final_score": 0,
+      "timeframe": "1h",
+      "ts": "2026-01-05T09:11:00.123456+00:00",
+      "metadata": {
+        "direction": "FLAT",
+        "intent": "HOLD",
+        "execution_mode": "paper",
+        "market_price": 65001.25,
+        "stop_loss": 0,
+        "take_profit": 0,
+        "block_code": "ENTRY_RISK_VETO",
+        "mi_risk_score": 12.34,
+        "net_roi_expected": null,
+        "risk_reward": 0,
+        "execution_result": {
+          "status": "not_executed",
+          "has_plan": false
+        },
+        "rr_intelligence": {},
+        "risk_payload": {
+          "entry_price": 65001.25,
+          "current_price": 65001.25
+        }
+      }
+    }
+  },
+  {
+    "fixtureKind": "synthetic",
+    "exchange": "coinbase",
+    "symbol": "BTC-USD",
+    "action": "WAIT",
+    "approved": false,
+    "executed": false,
+    "ts": "2026-01-05T09:12:00.123456+00:00",
+    "payload": {
+      "exchange": "coinbase",
+      "symbol": "BTC-USD",
+      "decision": "WAIT",
+      "approved": false,
+      "executed": false,
+      "confidence": 0,
+      "final_score": 0,
+      "timeframe": "1h",
+      "ts": "2026-01-05T09:12:00.123456+00:00",
+      "metadata": {
+        "direction": "FLAT",
+        "intent": "HOLD",
+        "execution_mode": "paper",
+        "market_price": 65071.4,
+        "stop_loss": 0,
+        "take_profit": 0,
+        "block_code": "ENTRY_RISK_VETO",
+        "mi_risk_score": 23.45,
+        "net_roi_expected": null,
+        "risk_reward": 0,
+        "execution_result": {
+          "status": "not_executed",
+          "has_plan": false
+        },
+        "rr_intelligence": {},
+        "risk_payload": {
+          "entry_price": 65071.4,
+          "current_price": 65071.4
+        }
+      }
+    }
+  },
+  {
+    "fixtureKind": "synthetic",
+    "exchange": "kraken",
+    "symbol": "BTC/USD",
+    "action": "WAIT",
+    "approved": false,
+    "executed": false,
+    "ts": "2026-01-05T09:13:00.123456+00:00",
+    "payload": {
+      "exchange": "kraken",
+      "symbol": "BTC/USD",
+      "decision": "WAIT",
+      "approved": false,
+      "executed": false,
+      "confidence": 0,
+      "final_score": 0,
+      "timeframe": "1h",
+      "ts": "2026-01-05T09:13:00.123456+00:00",
+      "metadata": {
+        "direction": "FLAT",
+        "intent": "HOLD",
+        "execution_mode": "paper",
+        "market_price": 65141.55,
+        "stop_loss": 0,
+        "take_profit": 0,
+        "block_code": "ENTRY_RISK_VETO",
+        "mi_risk_score": 34.56,
+        "net_roi_expected": null,
+        "risk_reward": 0,
+        "execution_result": {
+          "status": "not_executed",
+          "has_plan": false
+        },
+        "rr_intelligence": {},
+        "risk_payload": {
+          "entry_price": 65141.55,
+          "current_price": 65141.55
+        }
+      }
+    }
+  },
+  {
+    "fixtureKind": "synthetic",
+    "exchange": "kraken",
+    "symbol": "BTC/USD",
+    "action": "WAIT",
+    "approved": false,
+    "executed": false,
+    "ts": "2026-01-05T09:14:00.123456+00:00",
+    "payload": {
+      "exchange": "kraken",
+      "symbol": "BTC/USD",
+      "decision": "WAIT",
+      "approved": false,
+      "executed": false,
+      "confidence": 0,
+      "final_score": 0,
+      "timeframe": "1h",
+      "ts": "2026-01-05T09:14:00.123456+00:00",
+      "metadata": {
+        "direction": "FLAT",
+        "intent": "HOLD",
+        "execution_mode": "paper",
+        "market_price": 65211.7,
+        "stop_loss": 0,
+        "take_profit": 0,
+        "block_code": "ENTRY_RISK_VETO",
+        "mi_risk_score": 45.67,
+        "net_roi_expected": null,
+        "risk_reward": 0,
+        "execution_result": {
+          "status": "not_executed",
+          "has_plan": false
+        },
+        "rr_intelligence": {},
+        "risk_payload": {
+          "entry_price": 65211.7,
+          "current_price": 65211.7
+        }
+      }
+    }
+  },
+  {
+    "fixtureKind": "synthetic",
+    "exchange": "kraken",
+    "symbol": "XBTUSD",
+    "action": "WAIT",
+    "approved": false,
+    "executed": false,
+    "ts": "2026-01-05T09:15:00.123456+00:00",
+    "payload": {
+      "exchange": "kraken",
+      "symbol": "XBTUSD",
+      "decision": "WAIT",
+      "approved": false,
+      "executed": false,
+      "confidence": 0,
+      "final_score": 0,
+      "timeframe": "1h",
+      "ts": "2026-01-05T09:15:00.123456+00:00",
+      "metadata": {
+        "direction": "FLAT",
+        "intent": "HOLD",
+        "execution_mode": "paper",
+        "market_price": 65281.85,
+        "stop_loss": 0,
+        "take_profit": 0,
+        "block_code": "ENTRY_RISK_VETO",
+        "mi_risk_score": 56.78,
+        "net_roi_expected": null,
+        "risk_reward": 0,
+        "execution_result": {
+          "status": "not_executed",
+          "has_plan": false
+        },
+        "rr_intelligence": {},
+        "risk_payload": {
+          "entry_price": 65281.85,
+          "current_price": 65281.85
+        }
+      }
+    }
+  },
+  {
+    "fixtureKind": "synthetic",
+    "exchange": "kraken",
+    "symbol": "XBTUSD",
+    "action": "WAIT",
+    "approved": false,
+    "executed": false,
+    "ts": "2026-01-05T09:16:00.123456+00:00",
+    "payload": {
+      "exchange": "kraken",
+      "symbol": "XBTUSD",
+      "decision": "WAIT",
+      "approved": false,
+      "executed": false,
+      "confidence": 0,
+      "final_score": 0,
+      "timeframe": "1h",
+      "ts": "2026-01-05T09:16:00.123456+00:00",
+      "metadata": {
+        "direction": "FLAT",
+        "intent": "HOLD",
+        "execution_mode": "paper",
+        "market_price": 65352.0,
+        "stop_loss": 0,
+        "take_profit": 0,
+        "block_code": "ENTRY_RISK_VETO",
+        "mi_risk_score": 67.89,
+        "net_roi_expected": null,
+        "risk_reward": 0,
+        "execution_result": {
+          "status": "not_executed",
+          "has_plan": false
+        },
+        "rr_intelligence": {},
+        "risk_payload": {
+          "entry_price": 65352.0,
+          "current_price": 65352.0
+        }
+      }
+    }
+  }
+]

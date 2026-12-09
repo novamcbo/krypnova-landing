@@ -1,10 +1,10 @@
 import { positivePrice, type WaitingPlan } from "@/lib/daily-action";
+import { matchesDecisionMode, normalizePublicDecision, publicDecisionMode } from "@/lib/public-decision";
 import { Pool, type QueryResultRow } from "pg";
 import { instrumentVariants, marketKey, matchesMarketIdentity, type MarketIdentity } from "@/lib/market-route";
 import type {
   MarketSnapshot,
   PublicMarketSignal,
-  PublicSignalDirection,
   PublicSignalStats,
 } from "@/lib/signal-types";
 
@@ -14,6 +14,8 @@ type DecisionRow = QueryResultRow & {
   exchange: unknown;
   symbol: unknown;
   action: unknown;
+  approved: unknown;
+  executed: unknown;
   payload: unknown;
   ts: unknown;
 };
@@ -77,48 +79,6 @@ function asRecord(value: unknown): JsonRecord {
   return {};
 }
 
-function nested(record: JsonRecord, ...path: string[]): unknown {
-  let current: unknown = record;
-  for (const key of path) {
-    if (!current || typeof current !== "object" || Array.isArray(current)) {
-      return undefined;
-    }
-    current = (current as JsonRecord)[key];
-  }
-  return current;
-}
-
-function firstNumber(...values: unknown[]): number | null {
-  for (const value of values) {
-    if (typeof value === "number" && Number.isFinite(value)) return value;
-    if (typeof value === "string" && value.trim() !== "") {
-      const normalized = value.replace(/[%,$]/g, "").trim();
-      const parsed = Number(normalized);
-      if (Number.isFinite(parsed)) return parsed;
-    }
-  }
-  return null;
-}
-
-function percentScore(value: number | null): number | null {
-  if (value === null) return null;
-  const percentage = Math.abs(value) <= 1 ? value * 100 : value;
-  return clamp(percentage, 0, 100);
-}
-
-// The risk score is already emitted on a 0-100 scale, so it must NOT go through
-// percentScore's "<= 1 means a fraction" rescaling — that would turn a genuine
-// 0.8 risk score into 80.
-function riskScoreValue(value: number | null): number | null {
-  return value === null ? null : clamp(value, 0, 100);
-}
-
-function roiPercent(value: number | null): number | null {
-  if (value === null) return null;
-  const percentage = Math.abs(value) <= 1 ? value * 100 : value;
-  return clamp(percentage, -999, 999);
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value * 100) / 100));
 }
@@ -134,114 +94,14 @@ function displayExchange(value: unknown): string {
   return names[raw.toLowerCase()] ?? raw;
 }
 
-function publicAction(value: unknown): PublicSignalDirection {
-  const action = String(value ?? "WAIT").trim().toUpperCase();
-  if (["BUY", "LONG", "BUY_TO_COVER"].includes(action)) return "LONG";
-  if (["SELL", "SHORT", "SELL_SHORT"].includes(action)) return "SHORT";
-  if (["REJECT", "REJECTED", "BLOCKED"].includes(action)) return "REJECT";
-  return "WATCH";
-}
-
-function payloadMode(payload: JsonRecord): "Paper" | "Live" | null {
-  const candidates = [
-    payload.mode,
-    payload.trading_mode,
-    nested(payload, "metadata", "mode"),
-    nested(payload, "metadata", "trading_mode"),
-    nested(payload, "execution", "mode"),
-  ];
-
-  for (const value of candidates) {
-    const normalized = String(value ?? "").toLowerCase();
-    if (normalized.includes("paper") || normalized.includes("simulation")) {
-      return "Paper";
-    }
-    if (normalized.includes("live") || normalized.includes("real")) {
-      return "Live";
-    }
+function normalizeRow(row: DecisionRow): PublicMarketSignal | null {
+  try {
+    return normalizePublicDecision(row);
+  } catch {
+    // One malformed or mismatched record must not attach another instrument's
+    // plan to this market or make the entire public feed unavailable.
+    return null;
   }
-  return null;
-}
-
-function modeMatches(payload: JsonRecord, mode: "Paper" | "Live"): boolean {
-  const detected = payloadMode(payload);
-  return detected === null || detected === mode;
-}
-
-function normalizeRow(row: DecisionRow): PublicMarketSignal {
-  const payload = asRecord(row.payload);
-  const metadata = asRecord(payload.metadata);
-  const marketProfile = asRecord(
-    nested(metadata, "market_intelligence", "payload", "market_profile"),
-  );
-  const profileReason = String(marketProfile.reason ?? "");
-  const biasMatch = /bias=(long|short|neutral)/i.exec(profileReason);
-  const auctionState =
-    typeof marketProfile.auction_state === "string" && marketProfile.auction_state
-      ? marketProfile.auction_state
-      : null;
-  const riskPayload = asRecord(
-    payload.risk_payload ?? payload.risk ?? payload.risk_analysis,
-  );
-  const profitMetrics = asRecord(
-    nested(payload, "profit_quality", "metrics"),
-  );
-
-  return {
-    exchange: displayExchange(row.exchange),
-    symbol: String(row.symbol ?? "Unknown").trim().toUpperCase(),
-    signal: publicAction(row.action),
-    marketBias: biasMatch
-      ? (biasMatch[1].toLowerCase() as "long" | "short" | "neutral")
-      : null,
-    auctionState,
-    price: firstNumber(
-      metadata.market_price,
-      nested(payload, "metadata", "risk_payload", "current_price"),
-      nested(payload, "metadata", "risk_payload", "entry_price"),
-      payload.market_price,
-      payload.price,
-    ),
-    confidence: percentScore(
-      firstNumber(
-        payload.confidence,
-        metadata.confidence,
-        profitMetrics.confidence,
-      ),
-    ),
-    alpha: percentScore(firstNumber(payload.final_score, payload.score, metadata.score)),
-    expectedRoi: roiPercent(
-      firstNumber(
-        metadata.expected_roi,
-        metadata.expected_net_roi,
-        riskPayload.expected_roi,
-        riskPayload.expected_net_roi,
-        riskPayload.net_roi_expected,
-        riskPayload.roi_expected,
-        profitMetrics.expected_roi,
-      ),
-    ),
-    riskReward: firstNumber(
-      metadata.risk_reward,
-      riskPayload.risk_reward,
-      riskPayload.reward_risk_ratio,
-      profitMetrics.risk_reward,
-    ),
-    // Exion writes the 0-100 risk score on the market-intelligence snapshot
-    // under metadata, not on the decision root — reading only the root paths
-    // left every card showing "—".
-    riskScore: riskScoreValue(
-      firstNumber(
-        metadata.mi_risk_score,
-        nested(metadata, "market_intelligence", "risk_score"),
-        nested(metadata, "unified_sources", "market_intelligence", "risk_score"),
-        nested(metadata, "risk_payload", "risk_score"),
-        metadata.risk_score,
-        riskPayload.risk_score,
-      ),
-    ),
-    updatedAt: row.ts instanceof Date ? row.ts.toISOString() : new Date(String(row.ts)).toISOString(),
-  };
 }
 
 export async function loadPublicSignals(options?: {
@@ -260,7 +120,7 @@ export async function loadPublicSignals(options?: {
 
   const result = await signalsPool.query<DecisionRow>(
     `
-      SELECT exchange, symbol, action, payload, ts
+      SELECT exchange, symbol, action, approved, executed, payload, ts
       FROM krypnova_decision_events
       WHERE ($1 = '' OR user_id = $1)
       ORDER BY ts DESC, decision_id DESC
@@ -273,9 +133,10 @@ export async function loadPublicSignals(options?: {
 
   for (const row of result.rows) {
     const payload = asRecord(row.payload);
-    if (!modeMatches(payload, mode)) continue;
+    if (!matchesDecisionMode(payload, mode)) continue;
 
     const normalized = normalizeRow(row);
+    if (!normalized) continue;
     const key = marketKey(normalized.symbol, normalized.exchange);
     if (!unique.has(key)) unique.set(key, normalized);
   }
@@ -354,7 +215,7 @@ export async function findSymbolAssessment(
   const userId = process.env.PUBLIC_SIGNALS_USER_ID ?? "";
   const result = await signalsPool.query<DecisionRow>(
     `
-      SELECT exchange, symbol, action, payload, ts
+      SELECT exchange, symbol, action, approved, executed, payload, ts
       FROM krypnova_decision_events
       WHERE ($1 = '' OR user_id = $1)
         AND ${identity ? exact : "replace(replace(upper(symbol), '-', ''), '/', '') LIKE ANY($2::text[])"}
@@ -366,21 +227,22 @@ export async function findSymbolAssessment(
   );
 
   const matches = result.rows
-    .filter((row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) && modeMatches(asRecord(row.payload), "Paper") : baseAsset(String(row.symbol ?? "")) === base && modeMatches(asRecord(row.payload), "Paper"))
-    .map((row) => {
+    .filter((row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) && matchesDecisionMode(asRecord(row.payload), "Paper") : baseAsset(String(row.symbol ?? "")) === base && matchesDecisionMode(asRecord(row.payload), "Paper"))
+    .flatMap((row) => {
       const signal = normalizeRow(row);
+      if (!signal) return [];
       const payload = asRecord(row.payload);
       // Never use a support/resistance estimate, an entry price, or a private
       // account's plan as a substitute for explicitly published triggers.
       const published = asRecord(payload.public_market_plan);
-      const action = String(row.action ?? "").trim().toUpperCase();
-      const scopedPaper = Boolean(userId) && payloadMode(payload) === "Paper";
-      const publishedAction = scopedPaper && ["WAIT", "BUY", "SELL", "LONG", "SHORT", "BUY ON BREAKOUT", "SELL ON BREAKDOWN", "REJECT"].includes(action) ? action : null;
-      const plan: WaitingPlan | null = scopedPaper &&
+      const action = signal.action;
+      const scopedPaper = Boolean(userId) && publicDecisionMode(payload) === "Paper";
+      const publishedAction = scopedPaper && action && ["WAIT", "BUY", "SELL", "LONG", "SHORT", "BUY ON BREAKOUT", "SELL ON BREAKDOWN", "REJECT"].includes(action) ? action : null;
+      const plan: WaitingPlan | null = scopedPaper && action && !signal.blocked &&
         String(published.action ?? "").trim().toUpperCase() === action
         ? { action, at: signal.updatedAt, buy: positivePrice(published.buy_trigger), sell: positivePrice(published.sell_trigger) }
         : null;
-      return { signal, plan, publishedAction };
+      return [{ signal, plan, publishedAction }];
     });
   if (matches.length === 0) return null;
   if (pinned) return matches.find(s => s.signal.updatedAt === pinned && s.signal.symbol === identity?.instrument) ?? null;

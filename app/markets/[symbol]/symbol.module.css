@@ -59,7 +59,23 @@
 .signalTop div { display: flex; flex-direction: column; gap: 5px; }
 .signalTop span { color: #8191a8; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; }
 .signalTop strong { font-size: 28px; letter-spacing: -.02em; }
-.direction, .monitoring { padding: 8px 12px; border-radius: 9px; font-size: 12px; letter-spacing: .09em; color: #70baff; background: rgba(21, 106, 209, .16); border: 1px solid rgba(55, 148, 255, .24); box-shadow: inset 0 1px 0 rgba(255,255,255,.03); }
+.direction, .monitoring, .blocked { padding: 8px 12px; border-radius: 9px; font-size: 12px; letter-spacing: .09em; color: #70baff; background: rgba(21, 106, 209, .16); border: 1px solid rgba(55, 148, 255, .24); box-shadow: inset 0 1px 0 rgba(255,255,255,.03); }
+.blocked { color: #f5c56d; background: rgba(245,158,11,.09); border-color: rgba(245,158,11,.3); }
+.signalTop .assessmentBadges { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.assessmentBadges .modeBadge, .assessmentBadges .historicalBadge { color: #b2c0d3; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(146,172,204,.18); background: rgba(255,255,255,.035); font-size: 11px; text-transform: none; letter-spacing: 0; }
+.assessmentBadges .historicalBadge { color: #e4b36a; }
+.assessmentStatus { margin: 0 0 10px; font-size: 19px; line-height: 1.4; }
+.dataNote { color: #9caec6; font-size: 12px; line-height: 1.65; }
+.planSection { margin-top: 25px; padding-top: 22px; border-top: 1px solid rgba(132,170,221,.18); }
+.planSection h3 { margin: 0 0 16px; font-size: 20px; letter-spacing: -.02em; }
+.planLevels { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 11px; }
+.planRatios { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 11px; margin-top: 11px; }
+.technicalDetails { border-top: 1px solid rgba(132,170,221,.18); margin-top: 24px; padding-top: 19px; }
+.technicalDetails summary { cursor: pointer; color: #dbe9fb; font-size: 14px; font-weight: 700; padding: 4px 0; }
+.technicalDetails summary:focus-visible { outline: 2px solid #70baff; outline-offset: 5px; border-radius: 3px; }
+.detailGrid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 20px; margin: 21px 0 0; }
+.detailGrid dt { color: #8191a8; font-size: 12px; margin-bottom: 6px; }
+.detailGrid dd { margin: 0; color: #dbe9fb; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .analysisSummary { margin: 0 0 22px; padding: 18px 19px; border: 1px solid rgba(81, 157, 255, .18); border-radius: 15px; background: linear-gradient(145deg, rgba(12, 36, 72, .5), rgba(8, 19, 37, .62)); }
 .analysisSummary > span { display: block; margin-bottom: 8px; color: #78bcff; font-size: 11px; font-weight: 800; letter-spacing: .11em; }
 .analysisSummary p { margin: 0; color: #dbe9fb; font-size: 15px; line-height: 1.7; }
@@ -68,7 +84,7 @@
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
 .metric { padding: 15px; border-radius: 13px; background: rgba(255,255,255,.027); border: 1px solid rgba(255,255,255,.06); }
 .metric span { display: block; color: #8191a8; font-size: 11px; margin-bottom: 7px; text-transform: uppercase; letter-spacing: .055em; }
-.metric strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.metric strong { font-size: 17px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 .emptyState { padding: 58px 22px; text-align: center; border: 1px dashed rgba(88, 157, 246, .25); border-radius: 18px; color: #aebdd1; background: rgba(7, 15, 29, .46); }
 .emptyState svg { color: #238fff; }
@@ -98,6 +114,7 @@
   .sectionHeader { align-items: flex-start; flex-direction: column; }
   .updated { white-space: normal; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detailGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .explainerGrid, .relatedGrid { grid-template-columns: 1fr; }
 }
 
@@ -110,6 +127,9 @@
   .signalSection { padding: 18px; border-radius: 18px; }
   .signalCard { padding: 18px; }
   .signalTop strong { font-size: 23px; }
+  .signalTop { flex-direction: column; gap: 14px; }
+  .signalTop .assessmentBadges { justify-content: flex-start; }
+  .planLevels, .planRatios { grid-template-columns: 1fr; }
   .analysisSummary { padding: 16px; }
   .metrics { grid-template-columns: 1fr 1fr; }
   .primaryButton, .secondaryButton { width: 100%; }

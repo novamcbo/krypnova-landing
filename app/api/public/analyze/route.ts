@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let signal = await findSymbolSignal(symbol);
+    const signal = await findSymbolSignal(symbol);
 
     if (!signal) {
       // No scored decision yet (common for equities): fall back to the
@@ -106,18 +106,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // A directional call next to a contradicting order-flow bias reads as an
-    // error to visitors — suppress the structure context in that case.
-    if (
-      (signal.signal === "SHORT" && signal.marketBias === "long") ||
-      (signal.signal === "LONG" && signal.marketBias === "short")
-    ) {
-      signal = { ...signal, marketBias: null, auctionState: null };
-    }
-
-    // Only a real, scored assessment consumes the free query. Monitoring
-    // answers ("no setup yet") are free so a thin result never burns the
-    // visitor's daily analysis.
+    // Preserve the existing quota rule: assessments with positive scores count.
+    // Zero-valued decisions remain visible without consuming the free query.
     const assessed = isAssessed(signal);
     const counted = !isCreator && assessed;
     const resetAt = counted ? await recordAnalysis(hash, signal.symbol) : null;
@@ -127,19 +117,8 @@ export async function POST(request: NextRequest) {
         allowed: true,
         found: true,
         counted,
-        symbol: signal.symbol,
-        exchange: signal.exchange,
-        signal: signal.signal,
-        price: signal.price,
-        marketBias: signal.marketBias,
-        auctionState: signal.auctionState,
-        confidence: signal.confidence,
-        alpha: signal.alpha,
-        expectedRoi: signal.expectedRoi,
-        riskReward: signal.riskReward,
-        riskScore: signal.riskScore,
-        updatedAt: signal.updatedAt,
-        mode: "Paper",
+        // Only the allowlisted public projection, never the database payload.
+        ...signal,
         summary: buildSummary(signal),
         resetAt,
       },
