@@ -18,8 +18,9 @@ function compile(path, dependencies = {}) {
 }
 const presentation = compile("../lib/public-signal-presentation.ts");
 const marketRoute = compile("../lib/market-route.ts");
+const dailyAction = compile("../lib/daily-action.ts");
 const snapshot = { exchange: "Kraken", symbol: "TEST/USD", price: 12.34, pctChange: 1.2, volume: 1234, updatedAt: "2026-01-02T12:00:00.000Z" };
-async function render(lookup, locale = "en", pinned = true) {
+async function render(lookup, locale = "en", pinned = true, options = {}) {
   const component = compile("../app/markets/[symbol]/SymbolAnalysisContent.tsx", {
     "next/image": { __esModule: true, default: () => null },
     "next/link": { __esModule: true, default: ({ children, href }) => React.createElement("a", { href }, children) },
@@ -32,13 +33,13 @@ async function render(lookup, locale = "en", pinned = true) {
     "@/lib/public-market-fallback": { findPublicCryptoSnapshot: async () => null },
     "@/lib/i18n": { pathForLocale: path => path },
     "@/lib/market-route": marketRoute,
-    "@/lib/public-market-price": { DECISION_MAX_AGE_MS: 300000, loadPublicMarketPrice: async () => null, timestampIsRecent: () => true },
-    "@/lib/daily-action": { lastFreshClose: () => null, loadBtcMinuteCandles: async () => [], observeWaitingPlan: () => "no-plan" },
+    "@/lib/public-market-price": { DECISION_MAX_AGE_MS: 300000, loadPublicMarketPrice: async () => null, timestampIsRecent: () => options.assessmentRecent ?? true },
+    "@/lib/daily-action": { ...dailyAction, loadBtcMinuteCandles: async () => options.minuteCandles ?? [] },
     "./PublicSmartChart": { __esModule: true, default: ({ candles }) => React.createElement("div", { "data-market-candles": candles.length }, "Market candles") },
     "./AutoRefresh": { __esModule: true, default: () => null },
     "./symbol.module.css": { __esModule: true, default: {} },
   }).default;
-  return renderToStaticMarkup(await component({ symbolSlug: "test", locale, identity: { exchange: "kraken", instrument: "TEST/USD", ...(pinned ? { assessmentAt: "2026-01-02T12:00:00.000Z" } : {}) } }));
+  return renderToStaticMarkup(await component({ symbolSlug: options.symbolSlug ?? "test", locale, identity: { exchange: "kraken", instrument: options.instrument ?? "TEST/USD", ...(pinned ? { assessmentAt: "2026-01-02T12:00:00.000Z" } : {}) } }));
 }
 
 test("read failures retain market data and do not claim a historical record disappeared", async () => {
@@ -91,6 +92,45 @@ test("the current asset view reads the latest action again instead of pinning th
   assert.equal(requests.length, 3);
   for (const identity of requests) {
     assert.deepEqual(identity, { exchange: "kraken", instrument: "TEST/USD" });
+  }
+});
+
+test("BTC minute view retains a stale recorded action and its timestamp without activating the stale trigger", async () => {
+  const previousEnvironment = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "preview";
+  try {
+    const now = Date.now();
+    const updatedAt = new Date(now - 6 * 60_000).toISOString();
+    const end = Math.floor(now / 60_000) * 60_000;
+    const minuteCandles = [{ start: end - 60_000, end, high: 120, low: 100, close: 115, trades: 1 }];
+    const plan = { action: "WAIT", at: updatedAt, buy: 110, sell: 90 };
+    const signal = { ...snapshot, symbol: "BTC/USD", action: "WAIT", direction: "FLAT", intent: "HOLD", mode: "Paper", approved: false, executed: false, blocked: false, status: "waiting", confidence: 0, alpha: 0, expectedRoi: null, riskReward: null, riskScore: 0, plan: null, timeframe: "1h", updatedAt, execution: { internalPaperFill: false, submitted: false } };
+    // The candle would touch this trigger if the stale-assessment guard were removed.
+    assert.equal(dailyAction.observeWaitingPlan(plan, minuteCandles, now), "buy-touched");
+    for (const [locale, label] of [["en", "Latest recorded Exion action"], ["es", "Última acción registrada de Exion"], ["pt", "Última ação registrada da Exion"], ["fr", "Dernière action Exion enregistrée"]]) {
+      const html = await render(async () => ({ signal, plan, publishedAction: "WAIT" }), locale, false, { symbolSlug: "btc", instrument: "BTC/USD", assessmentRecent: false, minuteCandles });
+      const card = html.slice(html.indexOf("data-daily-action="), html.indexOf("data-market-candles="));
+      assert.ok(card.includes(label), locale);
+      assert.match(card, /<strong>WAIT<\/strong>/);
+      assert.match(card, /data-daily-action="no-plan"/);
+      assert.ok(card.includes(`dateTime="${updatedAt}"`));
+      assert.ok(card.includes(`dateTime="${new Date(end).toISOString()}"`));
+      assert.doesNotMatch(card, /UNAVAILABLE|NO DISPONIBLE|INDISPONÍVEL|INDISPONIBLE/);
+      assert.match(html, /data-assessment-stale="true"/);
+    }
+    const freshAt = new Date(now - 30_000).toISOString();
+    const fresh = await render(async () => ({ signal: { ...signal, action: "BUY", direction: "LONG", intent: "OPEN", updatedAt: freshAt }, plan: null, publishedAction: "BUY" }), "en", false, { symbolSlug: "btc", instrument: "BTC/USD", minuteCandles });
+    const freshCard = fresh.slice(fresh.indexOf("data-daily-action="), fresh.indexOf("data-market-candles="));
+    assert.match(freshCard, /<strong>BUY · LONG<\/strong>/);
+    assert.ok(freshCard.includes(`dateTime="${freshAt}"`));
+    assert.match(fresh, /data-assessment-stale="false"/);
+    const empty = await render(async () => null, "en", false, { symbolSlug: "btc", instrument: "BTC/USD", minuteCandles });
+    const emptyCard = empty.slice(empty.indexOf("data-daily-action="), empty.indexOf("data-market-candles="));
+    assert.match(emptyCard, /<strong>UNAVAILABLE<\/strong>/);
+    assert.doesNotMatch(emptyCard, /<strong>WAIT<\/strong>/);
+  } finally {
+    if (previousEnvironment === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousEnvironment;
   }
 });
 
