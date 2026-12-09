@@ -16,10 +16,10 @@ import { lastFreshClose, loadBtcMinuteCandles, observeWaitingPlan, type TouchSta
 import styles from "./symbol.module.css";
 
 const assessmentCopy = {
-  en: { assessmentPrice: "Exion assessment price", marketPrice: "Market reference price", marketTime: "Market reference updated", historical: "Selected assessment", latestLink: "View latest assessment", missing: "The selected Exion assessment is no longer available. No replacement signal has been invented." },
-  es: { assessmentPrice: "Precio de la evaluación Exion", marketPrice: "Precio de referencia del mercado", marketTime: "Referencia de mercado actualizada", historical: "Evaluación seleccionada", latestLink: "Ver última evaluación", missing: "La evaluación seleccionada de Exion ya no está disponible. No se ha inventado otra señal." },
-  pt: { assessmentPrice: "Preço da avaliação Exion", marketPrice: "Preço de referência do mercado", marketTime: "Referência de mercado atualizada", historical: "Avaliação selecionada", latestLink: "Ver última avaliação", missing: "A avaliação Exion selecionada não está mais disponível. Nenhum sinal foi inventado." },
-  fr: { assessmentPrice: "Prix de l’évaluation Exion", marketPrice: "Prix de référence du marché", marketTime: "Référence du marché actualisée", historical: "Évaluation sélectionnée", latestLink: "Voir la dernière évaluation", missing: "L’évaluation Exion sélectionnée n’est plus disponible. Aucun signal n’a été inventé." },
+  en: { assessmentPrice: "Exion assessment price", marketPrice: "Market reference price", marketTime: "Market reference updated", historical: "Selected assessment", latestLink: "View latest assessment", missing: "The selected Exion assessment could not be found in this view.", empty: "No Exion assessment to display.", readFailed: "Exion assessment could not be loaded.", retry: "We couldn’t load the Exion assessment. This page will try again automatically." },
+  es: { assessmentPrice: "Precio de la evaluación Exion", marketPrice: "Precio de referencia del mercado", marketTime: "Referencia de mercado actualizada", historical: "Evaluación seleccionada", latestLink: "Ver última evaluación", missing: "No se encontró la evaluación seleccionada de Exion en esta vista.", empty: "No hay una evaluación de Exion para mostrar.", readFailed: "No se pudo cargar la evaluación de Exion.", retry: "No pudimos cargar la evaluación de Exion. La página volverá a intentarlo automáticamente." },
+  pt: { assessmentPrice: "Preço da avaliação Exion", marketPrice: "Preço de referência do mercado", marketTime: "Referência de mercado atualizada", historical: "Avaliação selecionada", latestLink: "Ver última avaliação", missing: "A avaliação Exion selecionada não foi encontrada nesta visualização.", empty: "Não há avaliação da Exion para exibir.", readFailed: "Não foi possível carregar a avaliação da Exion.", retry: "Não conseguimos carregar a avaliação da Exion. A página tentará novamente automaticamente." },
+  fr: { assessmentPrice: "Prix de l’évaluation Exion", marketPrice: "Prix de référence du marché", marketTime: "Référence du marché actualisée", historical: "Évaluation sélectionnée", latestLink: "Voir la dernière évaluation", missing: "L’évaluation Exion sélectionnée n’a pas été trouvée dans cette vue.", empty: "Aucune évaluation Exion à afficher.", readFailed: "L’évaluation Exion n’a pas pu être chargée.", retry: "Nous n’avons pas pu charger l’évaluation Exion. La page réessaiera automatiquement." },
 } as const;
 
 const refreshCopy = {
@@ -139,7 +139,11 @@ const copy: Record<Locale, {
 };
 
 async function loadSignal(symbol: string, identity?: MarketIdentity | null) {
-  try { return await findSymbolAssessment(symbol, identity); } catch { return null; }
+  try {
+    return { assessment: await findSymbolAssessment(symbol, identity), failed: false };
+  } catch {
+    return { assessment: null, failed: true };
+  }
 }
 
 async function loadFallbackSnapshot(symbol: string, identity?: MarketIdentity | null) {
@@ -161,7 +165,7 @@ export default async function SymbolAnalysisContent({ symbolSlug, locale, identi
   const decision = decisionCopy[locale];
   const defaultIdentity = slug === "btc" ? { exchange: "kraken", instrument: "BTC/USD" } : null;
   const requestIdentity = identity ?? defaultIdentity;
-  const assessment = await loadSignal(asset.symbol, requestIdentity);
+  const { assessment, failed: assessmentReadFailed } = await loadSignal(asset.symbol, requestIdentity);
   const signal = assessment?.signal ?? null;
   const selectedIdentity = requestIdentity ?? (signal ? { exchange: exchangeKey(signal.exchange), instrument: signal.symbol } : null);
   const category = selectedIdentity && selectedIdentity.exchange === "alpaca" && !isUsdPair(selectedIdentity) && marketSlug(selectedIdentity.instrument, selectedIdentity.exchange).toUpperCase() === selectedIdentity.instrument.toUpperCase() ? "Stock" : selectedIdentity && isUsdPair(selectedIdentity) ? "Crypto" : asset.category;
@@ -216,9 +220,10 @@ export default async function SymbolAnalysisContent({ symbolSlug, locale, identi
         </div>
       </section>
 
-      <section className={styles.signalSection}>
-        <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>{identity?.assessmentAt ? detail.historical : t.latest}</span><h2>{t.read(asset.symbol)}</h2></div><span className={styles.updated}>{updatedAt ? `${t.updated} ${formatDate(updatedAt, t.numberLocale)}` : t.waiting}</span></div>
-        {identity?.assessmentAt && <p><Link className={styles.backLink} href={pathForLocale(marketAnalysisPath(identity.instrument, identity.exchange), locale)}>{detail.latestLink} <ArrowRight size={15} /></Link>{!signal && <span className={styles.dataNote}> {detail.missing}</span>}</p>}
+      <section className={styles.signalSection} data-assessment-load={assessmentReadFailed ? "failed" : signal ? "loaded" : "empty"}>
+        <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>{identity?.assessmentAt ? detail.historical : t.latest}</span><h2>{t.read(asset.symbol)}</h2></div><span className={styles.updated}>{updatedAt ? `${t.updated} ${formatDate(updatedAt, t.numberLocale)}` : assessmentReadFailed ? detail.readFailed : detail.empty}</span></div>
+        {identity?.assessmentAt && <p><Link className={styles.backLink} href={pathForLocale(marketAnalysisPath(identity.instrument, identity.exchange), locale)}>{detail.latestLink} <ArrowRight size={15} /></Link>{!signal && !assessmentReadFailed && <span className={styles.dataNote}> {detail.missing}</span>}</p>}
+        {assessmentReadFailed && <p className={styles.dataNote} role="status">{detail.retry}</p>}
         <p className={styles.dataNote}>{refresh.checked}: <time dateTime={new Date(now).toISOString()}>{formatDate(new Date(now).toISOString(), t.numberLocale)}</time>. {refresh.cadence}</p>
         {oldDecision && <p className={styles.dataNote}>{refresh.stale}</p>}
         {previewPilot && (
@@ -237,7 +242,7 @@ export default async function SymbolAnalysisContent({ symbolSlug, locale, identi
         {snapshot || signal || trade ? (
           <div className={styles.signalCard} data-assessment-time={signal?.updatedAt} data-assessment-exchange={signal?.exchange} data-assessment-symbol={signal?.symbol} data-assessment-action={signal?.action} data-assessment-direction={signal?.direction} data-assessment-stale={oldDecision}>
             <div className={styles.signalTop}><div><span>{signal ? `${decision.recorded} · ${signal.exchange}` : trade?.exchange ?? snapshot?.exchange}</span><strong>{formatPair(signal?.symbol ?? trade?.symbol ?? snapshot?.symbol ?? asset.symbol)}</strong></div><div className={styles.assessmentBadges}><b className={signal?.blocked ? styles.blocked : signal?.plan ? styles.direction : styles.monitoring}>{aiState}</b>{signal && <span className={styles.modeBadge}>{decision.modes[signal.mode]}</span>}{historicalDecision && <span className={styles.historicalBadge}>{decision.historical}</span>}</div></div>
-            <div className={styles.analysisSummary}><span>{signal ? t.exionRead : t.marketContext}</span>{signal && <h3 className={styles.assessmentStatus}>{decision.states[signal.status]}</h3>}{summary && <p>{summary}</p>}<small>{snapshot ? `${t.chartSource}: ${snapshot.exchange}. ` : ""}{signal ? `${t.decisionSource}: ${signal.exchange}.` : t.noSetup}</small>{marketTime && <small>{trade ? `${refresh.trade} · ${trade.exchange}` : refresh.candle}: <time dateTime={marketTime}>{formatDate(marketTime, t.numberLocale)}</time></small>}{trade && snapshot?.updatedAt && <small>{detail.marketTime}: {formatDate(snapshot.updatedAt, t.numberLocale)}</small>}</div>
+            <div className={styles.analysisSummary}><span>{signal ? t.exionRead : t.marketContext}</span>{signal && <h3 className={styles.assessmentStatus}>{decision.states[signal.status]}</h3>}{summary && <p>{summary}</p>}<small>{snapshot ? `${t.chartSource}: ${snapshot.exchange}. ` : ""}{signal ? `${t.decisionSource}: ${signal.exchange}.` : assessmentReadFailed ? detail.readFailed : t.noSetup}</small>{marketTime && <small>{trade ? `${refresh.trade} · ${trade.exchange}` : refresh.candle}: <time dateTime={marketTime}>{formatDate(marketTime, t.numberLocale)}</time></small>}{trade && snapshot?.updatedAt && <small>{detail.marketTime}: {formatDate(snapshot.updatedAt, t.numberLocale)}</small>}</div>
             <div className={styles.metrics}>
               <Metric label={detail.assessmentPrice} value={formatPrice(signal?.price ?? null, t.numberLocale)} />
               <Metric label={trade ? refresh.trade : detail.marketPrice} value={formatPrice(marketPrice, t.numberLocale)} />
@@ -291,7 +296,7 @@ export default async function SymbolAnalysisContent({ symbolSlug, locale, identi
             )}
           </div>
         ) : (
-          <div className={styles.emptyState}><BrainCircuit size={36} /><h3>{t.read(asset.symbol)}</h3><p>{t.waiting}</p></div>
+          <div className={styles.emptyState}><BrainCircuit size={36} /><h3>{t.read(asset.symbol)}</h3><p>{assessmentReadFailed ? detail.readFailed : t.noSetup}</p></div>
         )}
       </section>
 

@@ -224,13 +224,31 @@ export async function findSymbolAssessment(
       LIMIT 40
     `,
     identity ? [userId, instrumentVariants(identity), identity.exchange, ...(pinned ? [pinned, identity.instrument.toUpperCase()] : [])] : [userId, patterns],
-  );
+  ).catch((error: unknown) => {
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "UNKNOWN";
+    // Log only a bounded error code and public route identity, never a SQL error
+    // message, raw payload, connection string, or private account identifier.
+    console.error("[public-assessment] lookup_failed", {
+      code: /^[A-Z0-9_]{1,40}$/.test(code) ? code : "UNKNOWN",
+      exchange: identity?.exchange ?? null,
+      instrument: identity?.instrument ?? base,
+      pinned: Boolean(pinned),
+      scoped: Boolean(userId),
+    });
+    throw error;
+  });
 
+  let identityExcluded = 0, modeExcluded = 0, invalidRows = 0;
   const matches = result.rows
-    .filter((row) => identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) && matchesDecisionMode(asRecord(row.payload), "Paper") : baseAsset(String(row.symbol ?? "")) === base && matchesDecisionMode(asRecord(row.payload), "Paper"))
+    .filter((row) => {
+      const matchesIdentity = identity ? matchesMarketIdentity(String(row.symbol ?? ""), String(row.exchange ?? ""), identity) : baseAsset(String(row.symbol ?? "")) === base;
+      if (!matchesIdentity) { identityExcluded += 1; return false; }
+      if (!matchesDecisionMode(asRecord(row.payload), "Paper")) { modeExcluded += 1; return false; }
+      return true;
+    })
     .flatMap((row) => {
       const signal = normalizeRow(row);
-      if (!signal) return [];
+      if (!signal) { invalidRows += 1; return []; }
       const payload = asRecord(row.payload);
       // Never use a support/resistance estimate, an entry price, or a private
       // account's plan as a substitute for explicitly published triggers.
@@ -244,11 +262,23 @@ export async function findSymbolAssessment(
         : null;
       return [{ signal, plan, publishedAction }];
     });
-  if (matches.length === 0) return null;
-  if (pinned) return matches.find(s => s.signal.updatedAt === pinned && s.signal.symbol === identity?.instrument) ?? null;
+  const assessment = pinned ? matches.find(s => s.signal.updatedAt === pinned && s.signal.symbol === identity?.instrument) ?? null : matches[0] ?? null;
+  if (!assessment) {
+    console.warn("[public-assessment] no_eligible_decision", {
+      exchange: identity?.exchange ?? null,
+      instrument: identity?.instrument ?? base,
+      pinned: Boolean(pinned),
+      scoped: Boolean(userId),
+      rows: result.rows.length,
+      identityExcluded,
+      modeExcluded,
+      invalidRows,
+      eligibleRows: matches.length,
+    });
+  }
   // Rows are already ordered by the actual decision timestamp and event ID.
   // A newer monitoring decision supersedes an older scored assessment.
-  return matches[0];
+  return assessment;
 }
 
 // Fallback source when Exion has no decision event for a symbol: the
