@@ -100,7 +100,7 @@ export default function LiveSignals({ locale = "en" }: { locale?: Locale }) {
 function SignalCard({ signal, locale }: { signal: PublicMarketSignal; locale: Locale }) {
   const t = copy[locale];
   const directionClass = signal.signal === "LONG" ? styles.long : signal.signal === "SHORT" ? styles.short : signal.signal === "REJECT" ? styles.reject : styles.watch;
-  const analysisHref = pathForLocale(marketAnalysisPath(signal.symbol, signal.exchange, signal.updatedAt), locale);
+  const analysisHref = pathForLocale(marketAnalysisPath(signal.symbol, signal.exchange), locale);
 
   return (
     <article className={styles.signalCard}>

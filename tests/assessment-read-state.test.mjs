@@ -77,3 +77,56 @@ test("a loaded WAIT with zero scores remains a loaded assessment", async () => {
   assert.match(html, /0\.00 \/ 100/);
   assert.doesNotMatch(html, /No Exion assessment to display|could not be loaded|could not be found/);
 });
+
+test("the current asset view reads the latest action again instead of pinning the first assessment", async () => {
+  const requests = [];
+  const signal = { ...snapshot, direction: "LONG", intent: "OPEN", mode: "Paper", approved: false, executed: false, blocked: false, status: "waiting", confidence: 0, alpha: 0, expectedRoi: null, riskReward: null, riskScore: 0, plan: null, timeframe: "1h", execution: { internalPaperFill: false, submitted: false } };
+  for (const action of ["WAIT", "BUY", "WAIT"]) {
+    const html = await render(async (_symbol, identity) => {
+      requests.push(identity);
+      return { signal: { ...signal, action }, plan: null, publishedAction: action };
+    }, "en", false);
+    assert.ok(html.includes(`data-assessment-action="${action}"`));
+  }
+  assert.equal(requests.length, 3);
+  for (const identity of requests) {
+    assert.deepEqual(identity, { exchange: "kraken", instrument: "TEST/USD" });
+  }
+});
+
+test("public signal and analysis-result links follow the asset while preserving its venue", () => {
+  const i18n = compile("../lib/i18n.ts");
+  const analyzeSymbol = compile("../lib/analyze-symbol.ts");
+  const fixtures = [["Kraken", "BTC/USD"], ["Coinbase", "BTC-USD"], ["Alpaca", "AAPL"]];
+  for (const locale of ["en", "es", "pt", "fr"]) {
+    for (const [exchange, symbol] of fixtures) {
+      const signal = { exchange, symbol, signal: "WATCH", action: "WAIT", direction: "FLAT", intent: "HOLD", mode: "Paper", price: 12.34, confidence: 0, alpha: 0, expectedRoi: null, riskReward: null, riskScore: 0, updatedAt: "2026-01-02T12:00:00.000Z" };
+      for (const [path, states, expectedLinks] of [
+        ["../app/components/LiveSignals.tsx", [{ signals: [signal], generatedAt: signal.updatedAt, stale: false }, false, false], 2],
+        ["../app/components/AnalyzeBox.tsx", ["", [], false, { ...signal, allowed: true, found: true }, null, true, null], 1],
+      ]) {
+        let nextState = 0;
+        const component = compile(path, {
+          react: { ...React, useState: () => [states[nextState++], () => {}], useCallback: callback => callback, useEffect() {} },
+          "next/link": { __esModule: true, default: ({ children, href }) => React.createElement("a", { href }, children) },
+          "lucide-react": Object.fromEntries(["ArrowRight", "BrainCircuit", "RefreshCw", "ShieldCheck", "Check", "Gift", "Lock", "Sparkles"].map(name => [name, () => null])),
+          "@/app/components/DailyAnalysisGrid": { __esModule: true, default: () => null },
+          "@/lib/i18n": i18n,
+          "@/lib/market-route": marketRoute,
+          "@/lib/public-signal-presentation": presentation,
+          "@/lib/analyze-symbol": analyzeSymbol,
+          "@/app/markets/markets.module.css": { __esModule: true, default: {} },
+        }).default;
+        const html = renderToStaticMarkup(component({ locale }));
+        const links = [...html.matchAll(/href="([^"]*\/markets\/[^\"]*)"/g)].map(match => new URL(match[1].replaceAll("&amp;", "&"), "https://example.test"));
+        assert.equal(links.length, expectedLinks, path);
+        for (const url of links) {
+          assert.equal(url.searchParams.get("exchange"), exchange.toLowerCase());
+          assert.equal(url.searchParams.get("instrument"), symbol);
+          assert.equal(url.searchParams.has("at"), false);
+          assert.equal(url.pathname, i18n.pathForLocale(`/markets/${marketRoute.marketSlug(symbol, exchange)}`, locale));
+        }
+      }
+    }
+  }
+});
